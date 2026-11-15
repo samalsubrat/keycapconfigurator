@@ -3,7 +3,7 @@ import { useStore } from 'zustand'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import {
   defaultTheme,
-  type ElementOverrides, type ElementStyleOverride, type PageId, type SVGTheme,
+  type ElementOverrides, type ElementStyleOverride, type LayerEdits, type PageId, type SVGTheme,
 } from '@/app/types'
 import { DEFAULT_HIDDEN_LAYER_IDS } from '@/lib/svg/template-model'
 
@@ -13,6 +13,8 @@ enablePatches()
 export interface EditorDocument {
   theme: SVGTheme
   overrides: ElementOverrides
+  /** Layers added to, removed from or reordered on keys (src/lib/layers.ts). */
+  layers: LayerEdits
 }
 
 interface HistoryEntry {
@@ -24,6 +26,12 @@ interface HistoryEntry {
 
 export type SelectMode = 'replace' | 'toggle' | 'add'
 
+export interface PatchOptions {
+  coalesceKey?: string
+  /** Merge with the previous step of the same key regardless of the time between them. */
+  gesture?: boolean
+}
+
 export interface EditorNotice {
   kind: 'info' | 'error'
   text: string
@@ -31,7 +39,7 @@ export interface EditorNotice {
 
 export interface EditorState extends EditorDocument {
   activePage: PageId
-  /** Selected design element ids (key ids and legend ids). Not part of history. */
+  /** Selected design element ids (key ids and layer ids). Not part of history. */
   selection: string[]
   /** Hidden layer ids. View state, not part of history. */
   hiddenIds: string[]
@@ -51,20 +59,33 @@ export interface EditorState extends EditorDocument {
   /** Start from a saved design (autosave restore): replaces the document and clears history. */
   restoreDesign: (design: EditorDocument & { name: string }) => void
   /**
-   * The only way to change `theme` and `overrides`. The recipe mutates a
+   * The only way to change `theme`, `overrides` and `layers`. The recipe mutates a
    * draft; the change is recorded as one undo step. Edits that share a
    * `coalesceKey` and follow each other within COALESCE_WINDOW_MS merge into
-   * the previous step.
+   * the previous step. With `gesture`, they merge however long ago the
+   * previous one was: one pointer drag is one step, pauses included.
    */
-  applyPatch: (recipe: (draft: EditorDocument) => void, options?: { coalesceKey?: string }) => void
+  applyPatch: (recipe: (draft: EditorDocument) => void, options?: PatchOptions) => void
+  /**
+   * Take back the latest step if it has this coalesce key, without making it
+   * redoable (a cancelled drag). Returns false if the latest step is another.
+   */
+  revertStep: (coalesceKey: string) => boolean
   undo: () => void
   redo: () => void
   select: (ids: string | string[], mode?: SelectMode) => void
   clearSelection: () => void
   setHiddenIds: (ids: string[]) => void
   setShowKeycapUnits: (show: boolean) => void
-  /** Merge a per-element result into each element's overrides, as one coalescable step. */
-  updateOverrides: (ids: string[], update: (current: ElementStyleOverride, id: string) => ElementStyleOverride) => void
+  /**
+   * Merge a per-element result into each element's overrides, as one
+   * coalescable step (by default per set of ids).
+   */
+  updateOverrides: (
+    ids: string[],
+    update: (current: ElementStyleOverride, id: string) => ElementStyleOverride,
+    options?: PatchOptions,
+  ) => void
   /** Merge `override` into each element's overrides, as one coalescable step. */
   setOverride: (ids: string[], override: ElementStyleOverride) => void
   /** Merge `patch` into the theme, as one coalescable step per property set. */
@@ -74,6 +95,9 @@ export interface EditorState extends EditorDocument {
 export const COALESCE_WINDOW_MS = 500
 export const DEFAULT_DESIGN_NAME = 'Keycap Configurator'
 const HISTORY_LIMIT = 200
+
+const documentOf = (state: EditorDocument): EditorDocument =>
+  ({ theme: state.theme, overrides: state.overrides, layers: state.layers })
 
 export interface EditorStoreOptions {
   /** Clock used for coalescing; injectable for tests. */
@@ -87,6 +111,7 @@ export function createEditorStore(options: EditorStoreOptions = {}): StoreApi<Ed
     activePage: 'design',
     theme: { ...defaultTheme },
     overrides: {},
+    layers: {},
     selection: [],
     hiddenIds: [...DEFAULT_HIDDEN_LAYER_IDS],
     showKeycapUnits: false,
@@ -100,31 +125,30 @@ export function createEditorStore(options: EditorStoreOptions = {}): StoreApi<Ed
 
     setNotice: notice => set({ notice }),
 
-    importDesign: ({ name, theme, overrides }) => {
+    importDesign: ({ name, theme, overrides, layers }) => {
       get().applyPatch(draft => {
         draft.theme = theme
         draft.overrides = overrides
+        draft.layers = layers
       })
       set({ designName: name })
     },
 
-    restoreDesign: ({ name, theme, overrides }) => {
-      set({ theme, overrides, designName: name, history: { past: [], future: [] } })
+    restoreDesign: ({ name, theme, overrides, layers }) => {
+      set({ theme, overrides, layers, designName: name, history: { past: [], future: [] } })
     },
 
     applyPatch: (recipe, patchOptions) => {
       const state = get()
-      const [next, patches, inversePatches] = produceWithPatches(
-        { theme: state.theme, overrides: state.overrides },
-        recipe,
-      )
+      const [next, patches, inversePatches] = produceWithPatches(documentOf(state), recipe)
       if (patches.length === 0) return
 
       const time = now()
       const coalesceKey = patchOptions?.coalesceKey ?? null
       const past = [...state.history.past]
       const last = past[past.length - 1]
-      if (last && coalesceKey !== null && last.coalesceKey === coalesceKey && time - last.time <= COALESCE_WINDOW_MS) {
+      const continues = last !== undefined && coalesceKey !== null && last.coalesceKey === coalesceKey
+      if (continues && (patchOptions?.gesture === true || time - last.time <= COALESCE_WINDOW_MS)) {
         past[past.length - 1] = {
           patches: [...last.patches, ...patches],
           inversePatches: [...inversePatches, ...last.inversePatches],
@@ -136,17 +160,26 @@ export function createEditorStore(options: EditorStoreOptions = {}): StoreApi<Ed
         if (past.length > HISTORY_LIMIT) past.shift()
       }
       // A new edit always invalidates whatever could have been redone.
-      set({ theme: next.theme, overrides: next.overrides, history: { past, future: [] } })
+      set({ ...next, history: { past, future: [] } })
+    },
+
+    revertStep: coalesceKey => {
+      const state = get()
+      const entry = state.history.past[state.history.past.length - 1]
+      if (!entry || entry.coalesceKey !== coalesceKey) return false
+      set({
+        ...applyPatches(documentOf(state), entry.inversePatches),
+        history: { past: state.history.past.slice(0, -1), future: state.history.future },
+      })
+      return true
     },
 
     undo: () => {
       const state = get()
       const entry = state.history.past[state.history.past.length - 1]
       if (!entry) return
-      const next = applyPatches({ theme: state.theme, overrides: state.overrides }, entry.inversePatches)
       set({
-        theme: next.theme,
-        overrides: next.overrides,
+        ...applyPatches(documentOf(state), entry.inversePatches),
         history: {
           past: state.history.past.slice(0, -1),
           // The restored entry must never absorb a later edit.
@@ -159,10 +192,8 @@ export function createEditorStore(options: EditorStoreOptions = {}): StoreApi<Ed
       const state = get()
       const entry = state.history.future[state.history.future.length - 1]
       if (!entry) return
-      const next = applyPatches({ theme: state.theme, overrides: state.overrides }, entry.patches)
       set({
-        theme: next.theme,
-        overrides: next.overrides,
+        ...applyPatches(documentOf(state), entry.patches),
         history: {
           past: [...state.history.past, { ...entry, coalesceKey: null }],
           future: state.history.future.slice(0, -1),
@@ -192,7 +223,7 @@ export function createEditorStore(options: EditorStoreOptions = {}): StoreApi<Ed
 
     setShowKeycapUnits: show => set({ showKeycapUnits: show }),
 
-    updateOverrides: (ids, update) => {
+    updateOverrides: (ids, update, options) => {
       if (ids.length === 0) return
       get().applyPatch(
         draft => {
@@ -205,7 +236,7 @@ export function createEditorStore(options: EditorStoreOptions = {}): StoreApi<Ed
             draft.overrides[id] = { ...current, ...Object.fromEntries(changes) }
           }
         },
-        { coalesceKey: `override:${[...ids].sort().join('|')}` },
+        { coalesceKey: `override:${[...ids].sort().join('|')}`, ...options },
       )
     },
 

@@ -1,10 +1,10 @@
 'use client'
 
-import React, { memo } from 'react'
+import React, { memo, useId } from 'react'
 import { namespaceClass } from '@/lib/svg/css'
-import { DESIGN_PREFIX, type DesignIcon, type DesignKey, type DesignLegend } from '@/lib/svg/design-model'
+import { DESIGN_PREFIX, partId, type DesignIcon, type DesignImage, type DesignKey } from '@/lib/svg/design-model'
 import { useIcon } from '@/lib/icons/lucide'
-import { iconBox, iconFill, iconTransform, lucidePlacement } from '@/lib/selection'
+import { iconBox, iconFill, iconName, iconTransform, imageTransform, lucidePlacement } from '@/lib/selection'
 import { LUCIDE_PRESENTATION, LucideShapes } from './LucideShapes'
 import { useEditorStore } from '@/store/editor-store'
 import LegendView from './LegendView'
@@ -37,13 +37,15 @@ interface IconViewProps {
 
 /**
  * One icon, drawn from the parsed tree plus its overrides (position, size,
- * colour), or replaced by a lucide icon when its override names one.
+ * colour), or as a lucide icon: when its override names one, or when it was
+ * added in the editor (such an icon has no artwork of its own).
  */
 export const IconView = memo(function IconView({ icon, keyModel, showSelection }: IconViewProps) {
   const override = useEditorStore(s => s.overrides[icon.id])
   const hidden = useEditorStore(s => s.hiddenIds.includes(icon.id))
   const selected = useEditorStore(s => showSelection && s.selection.includes(icon.id))
-  const replacement = useIcon(override?.icon)
+  const name = iconName(icon, override)
+  const replacement = useIcon(name)
   const transform = iconTransform(icon, keyModel, override)
   const box = iconBox(icon, override)
   const { x, y, w, h } = box
@@ -65,7 +67,7 @@ export const IconView = memo(function IconView({ icon, keyModel, showSelection }
       )}
       {replacement?.status === 'ready' && (
         <g
-          data-lucide-icon={override?.icon}
+          data-lucide-icon={name}
           transform={lucidePlacement(box)}
           style={{ color: iconFill(icon, override) }}
           {...LUCIDE_PRESENTATION}
@@ -84,26 +86,74 @@ export const IconView = memo(function IconView({ icon, keyModel, showSelection }
   )
 })
 
+interface ImageViewProps {
+  image: DesignImage
+  keyModel: DesignKey
+  /** Id of the clip path that crops the picture to its key's outline. */
+  clipId: string
+  /** Draw the selection outline (design page only). */
+  showSelection: boolean
+}
+
+/**
+ * One picture, stretched over its box and cropped to its key's outline. The
+ * crop stays with the key: only the picture inside it moves, turns and scales.
+ */
+export const ImageView = memo(function ImageView({ image, keyModel, clipId, showSelection }: ImageViewProps) {
+  const override = useEditorStore(s => s.overrides[image.id])
+  const hidden = useEditorStore(s => s.hiddenIds.includes(image.id))
+  const selected = useEditorStore(s => showSelection && s.selection.includes(image.id))
+  const transform = imageTransform(image, keyModel, override) || undefined
+  const { x, y, w, h } = image.box
+  return (
+    <g data-image-id={image.id} style={{ display: hidden ? 'none' : undefined }}>
+      <g clipPath={`url(#${clipId})`}>
+        <image
+          href={image.src}
+          x={x} y={y} width={w} height={h}
+          preserveAspectRatio="none"
+          transform={transform}
+          opacity={override?.opacity !== undefined ? override.opacity / 100 : undefined}
+        />
+      </g>
+      {selected && (
+        <rect
+          data-outline-for={image.id}
+          transform={transform}
+          x={x} y={y} width={w} height={h}
+          fill="none" stroke="#3b82f6" strokeWidth={2} vectorEffect="non-scaling-stroke" pointerEvents="none"
+        />
+      )}
+    </g>
+  )
+})
+
 interface KeyContentProps {
   keyModel: DesignKey
-  legends: DesignLegend[]
   /** Design page: clickable, with selection outlines. Template pages: neither. */
   interactive: boolean
 }
 
-/** Everything printed on a key: its icons and legends. */
-export const KeyContent = memo(function KeyContent({ keyModel, legends, interactive }: KeyContentProps) {
+/** Everything printed on a key: its layers, painted back to front. */
+export const KeyContent = memo(function KeyContent({ keyModel, interactive }: KeyContentProps) {
   const hidden = useEditorStore(s => s.hiddenIds.includes(keyModel.id))
+  const clipId = useId()
   return (
     <g
       data-key-id={keyModel.id}
       style={{ display: hidden ? 'none' : undefined, cursor: interactive ? 'pointer' : undefined }}
     >
-      {keyModel.icons.map(icon => (
-        <IconView key={icon.id} icon={icon} keyModel={keyModel} showSelection={interactive} />
-      ))}
-      {legends.map(legend => (
-        <LegendView key={legend.id} legend={legend} keyModel={keyModel} showSelection={interactive} />
+      {keyModel.images.length > 0 && (
+        <clipPath id={clipId} data-key-clip={keyModel.id}>
+          <path d={keyModel.node.attrs.d} />
+        </clipPath>
+      )}
+      {keyModel.parts.map(part => (
+        part.kind === 'legend'
+          ? <LegendView key={partId(part)} legend={part.legend} keyModel={keyModel} showSelection={interactive} />
+          : part.kind === 'icon'
+            ? <IconView key={partId(part)} icon={part.icon} keyModel={keyModel} showSelection={interactive} />
+            : <ImageView key={partId(part)} image={part.image} keyModel={keyModel} clipId={clipId} showSelection={interactive} />
       ))}
     </g>
   )

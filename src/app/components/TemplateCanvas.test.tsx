@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { slotMap } from '@/lib/slot-map'
-import { placeOnTemplate } from '@/lib/svg/template-placement'
+import { applyPoint, centreOf, parseTransform, transformBox } from '@/lib/svg/geometry'
+import { isTurned, placeOnTemplate, TURNED_KEY_ROTATION } from '@/lib/svg/template-placement'
 import { buildTemplateLayers } from '@/lib/svg/template-model'
 import { editorStore } from '@/store/editor-store'
 import { loadDesignModel, loadTemplateModel } from '@/test/fixtures'
@@ -15,6 +16,8 @@ const state = () => editorStore.getState()
 const KEY_A = 'key-r4c02'      // "A"   (svg-text-31) → R1-R2
 const KEY_ESC = 'key-r1c01'    // "Esc" (svg-text-87) → R3-R4
 const KEY_SPACE = 'key-r6c04'  // blank → R1-R2
+const KEY_PLUS = 'key-r3c21'       // numpad "+", 1 × 2u → R1-R2 "ADD"
+const KEY_NUM_ENTER = 'key-r5c17'  // numpad Enter, 1 × 2u → R1-R2 "Enter"
 
 /** The slot a key prints in, looked up the only allowed way: through the slot map. */
 function slotOf(keyId: string): string {
@@ -43,6 +46,34 @@ describe('placeOnTemplate', () => {
       expect(slot.id).toBe(slotOf(key.id))
       expect(key.box.x + key.box.w / 2 + dx).toBeCloseTo(slot.box.x + slot.box.w / 2, 6)
       expect(key.box.y + key.box.h / 2 + dy).toBeCloseTo(slot.box.y + slot.box.h / 2, 6)
+    }
+  })
+
+  it('turns only the two tall keys, a quarter turn into their slots that lie on their side', () => {
+    const all = [...placeOnTemplate(design, r12, slotMap), ...placeOnTemplate(design, r34, slotMap)]
+    const turned = all.filter(p => p.rotation !== 0)
+    expect(turned.map(p => [p.key.id, p.slot.label]).sort()).toEqual([[KEY_PLUS, 'ADD'], [KEY_NUM_ENTER, 'Enter']])
+    for (const p of all) {
+      expect(isTurned(p.key, p.slot), p.key.id).toBe(p.rotation !== 0)
+      if (p.rotation === 0) expect(p.transform).toMatch(/^translate\(-?[\d.]+ -?[\d.]+\)$/)
+    }
+    for (const p of turned) {
+      expect(p.rotation).toBe(TURNED_KEY_ROTATION)
+      expect(p.key.box.h).toBeGreaterThan(p.key.box.w * 1.5)
+      expect(p.slot.box.w).toBeGreaterThan(p.slot.box.h * 1.5)
+      // The key's outline lands lying down, centred on the slot.
+      const m = parseTransform(p.transform)
+      const placed = transformBox(m, p.key.box)
+      expect(placed.w).toBeCloseTo(p.key.box.h, 2)
+      expect(placed.h).toBeCloseTo(p.key.box.w, 2)
+      expect(centreOf(placed).x).toBeCloseTo(centreOf(p.slot.box).x, 2)
+      expect(centreOf(placed).y).toBeCloseTo(centreOf(p.slot.box).y, 2)
+      // It fits the painted slot (the rect grown by half its stroke) along its length.
+      expect(placed.w).toBeLessThan(p.slot.box.w + p.slot.strokeWidth)
+      // TURNED_KEY_ROTATION -90: the key's top edge is at the slot's left end.
+      const [topX, topY] = applyPoint(m, centreOf(p.key.box).x, p.key.box.y)
+      expect(topY).toBeCloseTo(centreOf(p.slot.box).y, 2)
+      expect(Math.sign(topX - centreOf(p.slot.box).x)).toBe(TURNED_KEY_ROTATION === -90 ? -1 : 1)
     }
   })
 
@@ -117,12 +148,21 @@ describe('TemplateCanvas', () => {
     expect(legend()?.textContent).toBe('A')
   })
 
-  it('carries each key into its slot by the placement translation', () => {
+  it('carries each key into its slot by the placement transform', () => {
     render(<TemplateCanvas design={design} template={r12} />)
     const canvas = screen.getByTestId('template-canvas-R1-R2')
-    const placement = placeOnTemplate(design, r12, slotMap).find(p => p.key.id === KEY_A)
-    if (!placement) throw new Error('no placement for A')
-    expect(slotContent(canvas, placement.slot.id).getAttribute('transform')).toBe(`translate(${placement.dx} ${placement.dy})`)
+    const placements = placeOnTemplate(design, r12, slotMap)
+    const a = placements.find(p => p.key.id === KEY_A)
+    if (!a) throw new Error('no placement for A')
+    const round = (n: number) => Math.round(n * 1000) / 1000
+    expect(slotContent(canvas, a.slot.id).getAttribute('transform')).toBe(`translate(${round(a.dx)} ${round(a.dy)})`)
+    expect(slotContent(canvas, a.slot.id).getAttribute('data-turned')).toBeNull()
+    for (const p of placements) expect(slotContent(canvas, p.slot.id).getAttribute('transform'), p.key.id).toBe(p.transform)
+    // The tall numpad + is turned into its slot, which lies on its side.
+    const plus = placements.find(p => p.key.id === KEY_PLUS)
+    if (!plus) throw new Error('no placement for +')
+    expect(slotContent(canvas, plus.slot.id).getAttribute('transform')).toContain(`rotate(${TURNED_KEY_ROTATION})`)
+    expect(slotContent(canvas, plus.slot.id).getAttribute('data-turned')).toBe(String(TURNED_KEY_ROTATION))
   })
 
   it('highlights the slot of the selected design key, on its own sheet only', () => {

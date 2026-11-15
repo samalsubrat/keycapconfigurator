@@ -4,7 +4,7 @@ import React, { useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { ButtonGroup } from "@/components/ui/button-group"
 import { InputGroup, InputGroupInput, InputGroupAddon } from '@/components/ui/input-group'
-import { AlignCenterHorizontal, AlignCenterVertical, AlignEndVertical, AlignStartVertical, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, Bold, FlipHorizontal2, FlipVertical2, Italic, Plus, RotateCwSquare, TextAlignCenter, TextAlignEnd, TextAlignStart, Underline, Upload, VectorSquare } from 'lucide-react'
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndVertical, AlignStartVertical, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, Bold, FlipHorizontal2, FlipVertical2, ImagePlus, Italic, Maximize, Minimize, Plus, RotateCwSquare, TextAlignCenter, TextAlignEnd, TextAlignStart, Underline, Upload, VectorSquare } from 'lucide-react'
 import ColorPicker from './ColorPicker'
 import IconPicker from './IconPicker'
 import {
@@ -18,8 +18,10 @@ import {
 import { hasVariant, nearestVariant, variantKey, type FontStyle } from '@/lib/fonts/catalog'
 import { addFontFiles, familyVariants, getLoadedFont, useFontStore } from '@/lib/fonts/font-store'
 import { legendFontSpec } from '@/lib/fonts/legend-outline'
+import { PICTURE_ACCEPT } from '@/lib/images/load-picture'
+import { addPictureFile, replacePictureFile } from '@/lib/layers'
 import {
-  alignGroups, groupArtwork, groupPosition, measureGroups, moveGroups, resizeGroups,
+  alignGroups, groupArtwork, groupPosition, measureGroups, moveGroups, placePictures, resizeGroups,
   type AlignMode, type OverridePatches,
 } from '@/lib/legend-geometry'
 import { iconFill, keyFill, legendStyle, resolveSelection, summarize, type LegendStyle, type ResolvedSelection } from '@/lib/selection'
@@ -35,7 +37,9 @@ const stripHash = (c: string) => {
 }
 const addHash = (c: string) => c.startsWith('#') ? c : `#${c.toLowerCase()}`
 
-const NOTHING_SELECTED: ResolvedSelection = { keys: [], legends: [], icons: [] }
+const NOTHING_SELECTED: ResolvedSelection = { keys: [], legends: [], icons: [], images: [] }
+/** Longest legend text a design file accepts (design-file.ts). */
+const MAX_LEGEND_TEXT = 200
 const MIXED = '__mixed__'
 const NOT_AVAILABLE = 'Not available yet'
 const round2 = (n: number) => Math.round(n * 100) / 100
@@ -112,8 +116,40 @@ function NumberField(props: NumberFieldProps) {
   return <NumberFieldInput key={`${props.value ?? ''}|${props.mixed}|${props.disabled}`} {...props} />
 }
 
+// ── Text field: the legend's text; commits on Enter or blur, like the number fields ──
+interface TextFieldProps {
+  value: string | undefined
+  mixed: boolean
+  disabled: boolean
+  onCommit: (value: string) => void
+}
+
+function TextFieldInput({ value, mixed, disabled, onCommit }: TextFieldProps) {
+  const shown = value ?? ''
+  const [draft, setDraft] = useState(shown)
+  const commit = () => { if (draft !== shown) onCommit(draft) }
+  return (
+    <InputGroup className='max-h-8'>
+      <InputGroupInput
+        aria-label="Legend text"
+        maxLength={MAX_LEGEND_TEXT}
+        placeholder={disabled ? '—' : mixed ? 'Mixed' : 'Text'}
+        value={disabled ? '' : draft}
+        disabled={disabled}
+        onChange={e => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={e => { if (e.key === 'Enter') commit() }}
+      />
+    </InputGroup>
+  )
+}
+
+function TextField(props: TextFieldProps) {
+  return <TextFieldInput key={`${props.value ?? ''}|${props.mixed}|${props.disabled}`} {...props} />
+}
+
 interface RightBarProps {
-  /** The design model; null while the SVGs are loading. */
+  /** The design as edited (the artwork with the document's layer changes); null while the SVGs are loading. */
   design: DesignModel | null
 }
 
@@ -132,11 +168,14 @@ const RightBar = ({ design }: RightBarProps) => {
   const [constrain, setConstrain] = useState(true)
   const [uploadMessage, setUploadMessage] = useState<string | null>(null)
   const uploadRef = useRef<HTMLInputElement>(null)
+  const pictureRef = useRef<HTMLInputElement>(null)
+  /** What the picture file dialog was opened for: a new layer on a key, or a new picture for a layer. */
+  const pictureJob = useRef<{ add: string } | { replace: string } | null>(null)
 
   // ── What the selection stands for ──
-  // Selected ids are key ids and legend ids. Legend controls edit the selected
+  // Selected ids are key ids and layer ids. Legend controls edit the selected
   // legends plus every legend of a selected key; key controls edit the keys.
-  const { keys, legends, icons: selectedIcons } = useMemo(
+  const { keys, legends, icons: selectedIcons, images: selectedImages } = useMemo(
     () => (design ? resolveSelection(design, selection) : NOTHING_SELECTED),
     [design, selection],
   )
@@ -144,12 +183,18 @@ const RightBar = ({ design }: RightBarProps) => {
   const legendIds = legends.map(l => l.id)
   const hasKeys = keys.length > 0
   const hasLegends = legends.length > 0
-  // Legends and icons: what Position, Layout, angle, flips and fill act on.
-  const artworkIds = [...legendIds, ...selectedIcons.map(i => i.id)]
+  // Legends and icons take a colour; pictures do not.
+  const paintIds = [...legendIds, ...selectedIcons.map(i => i.id)]
+  const imageIds = selectedImages.map(i => i.id)
+  // Legends, icons and pictures: what Position, Layout, angle, flips and opacity act on.
+  const artworkIds = [...paintIds, ...imageIds]
   const hasArtwork = artworkIds.length > 0
 
   // ── Geometry of the selected legend groups (needs their fonts) ──
-  const groups = useMemo(() => (design ? groupArtwork(design, legends, selectedIcons) : []), [design, legends, selectedIcons])
+  const groups = useMemo(
+    () => (design ? groupArtwork(design, legends, selectedIcons, selectedImages) : []),
+    [design, legends, selectedIcons, selectedImages],
+  )
   const measured = useMemo(
     () => measureGroups(groups, overrides, theme, getLoadedFont),
     // fontStatus changes when a font finishes loading.
@@ -171,14 +216,15 @@ const RightBar = ({ design }: RightBarProps) => {
 
   const styles = legends.map(l => legendStyle(l, overrides[l.id], theme))
   const of = <K extends keyof LegendStyle>(name: K) => summarize(styles.map(s => s[name]))
-  // Shared by legends and icons.
-  const iconOverrides = selectedIcons.map(i => overrides[i.id])
-  const both = <T,>(fromLegends: T[], fromIcons: T[]) => summarize([...fromLegends, ...fromIcons])
-  const rotation = both(styles.map(s => s.rotation), iconOverrides.map(o => o?.rotation ?? 0))
-  const flipX = both(styles.map(s => s.flipX), iconOverrides.map(o => o?.flipX ?? false))
-  const flipY = both(styles.map(s => s.flipY), iconOverrides.map(o => o?.flipY ?? false))
+  // Shared by legends, icons and pictures (the colour: legends and icons only).
+  const boxOverrides = [...selectedIcons, ...selectedImages].map(i => overrides[i.id])
+  const both = <T,>(fromLegends: T[], fromBoxes: T[]) => summarize([...fromLegends, ...fromBoxes])
+  const rotation = both(styles.map(s => s.rotation), boxOverrides.map(o => o?.rotation ?? 0))
+  const flipX = both(styles.map(s => s.flipX), boxOverrides.map(o => o?.flipX ?? false))
+  const flipY = both(styles.map(s => s.flipY), boxOverrides.map(o => o?.flipY ?? false))
   const fill = both(styles.map(s => s.fill), selectedIcons.map(i => iconFill(i, overrides[i.id])))
-  const opacity = both(styles.map(s => s.opacity), iconOverrides.map(o => o?.opacity ?? 100))
+  const opacity = both(styles.map(s => s.opacity), boxOverrides.map(o => o?.opacity ?? 100))
+  const legendText = summarize(legends.map(l => overrides[l.id]?.text ?? l.text))
   const fontFamily = of('fontFamily'), fontWeight = of('fontWeight')
   const fontSize = of('fontSize'), fontStyle = of('fontStyle')
   const keyColor = summarize(keys.map(k => keyFill(k, overrides, theme)))
@@ -215,7 +261,36 @@ const RightBar = ({ design }: RightBarProps) => {
     const patch: ElementStyleOverride = {}
     if (hex !== shownFillHex || (fill.mixed && nextOpacity === shownOpacity)) patch.fill = addHash(hex)
     if (nextOpacity !== shownOpacity) patch.opacity = nextOpacity
-    setArtwork(patch)
+    // One step for everything selected; a picture takes the opacity but has no colour.
+    const withoutColour: ElementStyleOverride = patch.opacity !== undefined ? { opacity: patch.opacity } : {}
+    updateArtwork((_current, id) => (imageIds.includes(id) ? withoutColour : patch))
+  }
+
+  /** Change the text of every selected legend; typing the original text back removes the override. */
+  const changeText = (value: string) => {
+    updateLegends((_current, id) => ({ text: value === design?.legendById.get(id)?.text ? undefined : value }))
+  }
+
+  // ── Pictures ──
+  // A picture layer selected on its own gets a new picture; otherwise a new
+  // picture layer goes on the one key the selection touches.
+  const onlyImage = selection.length === 1 && selectedImages.length === 1 && selectedImages[0].id === selection[0]
+    ? selectedImages[0]
+    : null
+  const pictureKeyId = keys.length === 1 ? keys[0].id : null
+  const canPickPicture = onlyImage !== null || pictureKeyId !== null
+  const pickPicture = () => {
+    pictureJob.current = onlyImage ? { replace: onlyImage.id } : pictureKeyId ? { add: pictureKeyId } : null
+    pictureRef.current?.click()
+  }
+  const onPictureFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.currentTarget.files?.[0]
+    // Clear the input so choosing the same file again still fires a change.
+    e.currentTarget.value = ''
+    const job = pictureJob.current
+    if (!file || !job || !design) return
+    if ('replace' in job) void replacePictureFile(editorStore, job.replace, file)
+    else void addPictureFile(editorStore, design, job.add, file)
   }
 
   // ── Fonts ──
@@ -405,6 +480,9 @@ const RightBar = ({ design }: RightBarProps) => {
               className={!hasArtwork ? 'pointer-events-none opacity-50' : ''}
             />
           </div>
+          {hasArtwork && paintIds.length === 0 && (
+            <p className='text-xs text-muted-foreground'>A picture keeps its own colours; only the opacity applies.</p>
+          )}
 
           {/* Key colors */}
           <div className="space-y-1.5">
@@ -442,6 +520,9 @@ const RightBar = ({ design }: RightBarProps) => {
             <h1 className='text-black font-semibold text-sm'>Typography</h1>
             <p className='text-xs text-muted-foreground'>{selectionName ? `Editing ${selectionName}` : 'Select a keycap to enable controls'}</p>
           </div>
+
+          {/* the text itself */}
+          <TextField value={legendText.value} mixed={legendText.mixed} disabled={!hasLegends} onCommit={changeText} />
 
           {/* font family  */}
           <div className='space-y-1'>
@@ -557,6 +638,56 @@ const RightBar = ({ design }: RightBarProps) => {
             </ButtonGroup>
           </div>
 
+        </div>
+
+        {/* Picture: add one to the selected key, or replace and place the selected ones */}
+        <div className='space-y-2  p-3 border-b border-gray-300'>
+          <div>
+            <h1 className='text-black font-semibold text-sm'>Picture</h1>
+            <p className='text-xs text-muted-foreground'>
+              {onlyImage ? onlyImage.name || 'Picture' : selectedImages.length > 0 ? `${selectedImages.length} picture${selectedImages.length === 1 ? '' : 's'} on the selection` : 'Select one key to put a picture on it'}
+            </p>
+          </div>
+          {onlyImage && (
+            <div className='rounded-md border border-gray-300 bg-gray-100 p-1' data-testid="picture-preview">
+              <svg viewBox={`0 0 ${onlyImage.width} ${onlyImage.height}`} className='block h-24 w-full' role="img" aria-label={`Preview of ${onlyImage.name || 'the picture'}`}>
+                <image href={onlyImage.src} width={onlyImage.width} height={onlyImage.height} />
+              </svg>
+              <p className='pt-1 text-center text-xs text-muted-foreground'>{onlyImage.width} × {onlyImage.height} px</p>
+            </div>
+          )}
+          <Button
+            variant="outline" size="sm" className='w-full' disabled={!canPickPicture}
+            title={canPickPicture ? 'PNG, JPEG or WebP. Large pictures are scaled down to print resolution.' : 'Select one key first'}
+            onClick={pickPicture}
+          >
+            <ImagePlus /> {onlyImage ? 'Replace picture' : 'Add picture'}
+          </Button>
+          <input
+            ref={pictureRef}
+            type="file"
+            accept={PICTURE_ACCEPT}
+            hidden
+            aria-label="Picture file"
+            data-testid="picture-upload"
+            onChange={onPictureFile}
+          />
+          <ButtonGroup className='h-8 w-full'>
+            <Button
+              variant="outline" size="sm" className='flex-1' disabled={selectedImages.length === 0}
+              title="Show the whole picture inside the key"
+              onClick={() => { if (design) applyPatches(placePictures(selectedImages, design, 'fit')) }}
+            >
+              <Minimize /> Fit
+            </Button>
+            <Button
+              variant="outline" size="sm" className='flex-1' disabled={selectedImages.length === 0}
+              title="Cover the whole key; the key's outline crops the rest"
+              onClick={() => { if (design) applyPatches(placePictures(selectedImages, design, 'fill')) }}
+            >
+              <Maximize /> Fill
+            </Button>
+          </ButtonGroup>
         </div>
 
         {/* Icons: replace the selected keys' icons with lucide icons */}

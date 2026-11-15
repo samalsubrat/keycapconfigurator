@@ -1,13 +1,13 @@
 'use client'
 
 import React, { useCallback, useMemo, useRef, useState } from 'react'
+import { isLayerId } from '@/lib/layers'
 import { DESIGN_PREFIX, type DesignLegend, type DesignModel } from '@/lib/svg/design-model'
 import { numbers } from '@/lib/svg/geometry'
 import { editorStore, useEditorStore } from '@/store/editor-store'
 import { KeyCap, KeyContent, KeySelectionOutline } from './KeyViews'
 import SvgNodeView from './SvgNodeView'
-
-const NO_LEGENDS: DesignLegend[] = []
+import { useLayerDrag } from './use-layer-drag'
 
 // ── Inline legend editor ────────────────────────────────────
 interface LegendEditorProps {
@@ -85,33 +85,36 @@ interface DesignCanvasProps {
 /**
  * The design page: the preview rendered from the parsed tree as per-key
  * components. Click selects a key, shift-click adds or removes one, a click
- * on empty canvas deselects, and a double-click edits a legend's text.
+ * on empty canvas deselects, and a double-click edits a legend's text or
+ * selects the icon or picture under the pointer. Dragging on a key moves its
+ * artwork (see use-layer-drag.ts).
  */
 const DesignCanvas = ({ model }: DesignCanvasProps) => {
   const [editingId, setEditingId] = useState<string | null>(null)
 
-  const legendsByKey = useMemo(() => {
-    const map = new Map<string, DesignLegend[]>()
-    for (const key of model.keys) {
-      map.set(key.id, key.legendIds.flatMap(id => {
-        const legend = model.legendById.get(id)
-        return legend ? [legend] : []
-      }))
-    }
-    return map
-  }, [model])
   const paintOrder = useMemo(() => [...model.keys].sort((a, b) => a.docIndex - b.docIndex), [model])
 
+  const { onPointerDown, consumeClick } = useLayerDrag(model)
+
   const handleClick = useCallback((e: React.MouseEvent<SVGSVGElement>) => {
+    // The click that ends a drag belongs to the drag.
+    if (consumeClick()) return
     const target = e.target instanceof Element ? e.target.closest('[data-key-id]') : null
     const keyId = target?.getAttribute('data-key-id')
     const { select, clearSelection } = editorStore.getState()
     if (!keyId) clearSelection()
     else select(keyId, e.shiftKey || e.ctrlKey || e.metaKey ? 'toggle' : 'replace')
-  }, [])
+  }, [consumeClick])
 
   const handleDoubleClick = useCallback((e: React.MouseEvent<SVGSVGElement>) => {
     if (!(e.target instanceof Element)) return
+    // An icon or a picture has no text to edit: double-clicking selects that one layer.
+    const artwork = e.target.closest('[data-icon-id],[data-image-id]')
+    const artworkId = artwork?.getAttribute('data-icon-id') ?? artwork?.getAttribute('data-image-id')
+    if (artworkId && isLayerId(model, artworkId)) {
+      editorStore.getState().select(artworkId)
+      return
+    }
     let legendId = e.target.closest('[data-legend-id]')?.getAttribute('data-legend-id') ?? null
     const keyId = e.target.closest('[data-key-id]')?.getAttribute('data-key-id')
     const key = keyId ? model.keyById.get(keyId) : undefined
@@ -133,8 +136,9 @@ const DesignCanvas = ({ model }: DesignCanvasProps) => {
           <svg
             xmlns="http://www.w3.org/2000/svg"
             viewBox={model.viewBox}
-            className="block w-full h-auto"
+            className="block w-full h-auto select-none"
             data-testid="design-canvas"
+            onPointerDown={onPointerDown}
             onClick={handleClick}
             onDoubleClick={handleDoubleClick}
           >
@@ -158,7 +162,7 @@ const DesignCanvas = ({ model }: DesignCanvasProps) => {
             </g>
             <g data-layer="legends">
               {model.keys.map(key => (
-                <KeyContent key={key.id} keyModel={key} legends={legendsByKey.get(key.id) ?? NO_LEGENDS} interactive />
+                <KeyContent key={key.id} keyModel={key} interactive />
               ))}
             </g>
             <KeycapUnits model={model} />

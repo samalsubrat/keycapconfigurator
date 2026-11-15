@@ -33,6 +33,13 @@ export function parseTransform(value: string | undefined): Matrix {
     if (name === 'translate') m = [1, 0, 0, 1, n[0] ?? 0, n[1] ?? 0]
     else if (name === 'scale') m = [n[0] ?? 1, 0, 0, n[1] ?? n[0] ?? 1, 0, 0]
     else if (name === 'matrix' && n.length === 6) m = [n[0], n[1], n[2], n[3], n[4], n[5]]
+    else if (name === 'rotate' && (n.length === 1 || n.length === 3)) {
+      // rotate(a) turns about the origin, rotate(a cx cy) about that point. Degrees, clockwise.
+      const a = (n[0] * Math.PI) / 180
+      const cos = Math.cos(a), sin = Math.sin(a)
+      const cx = n[1] ?? 0, cy = n[2] ?? 0
+      m = [cos, sin, -sin, cos, cx - cos * cx + sin * cy, cy - sin * cx - cos * cy]
+    }
     else throw new Error(`Unsupported transform: ${value}`)
     result = multiply(result, m)
   }

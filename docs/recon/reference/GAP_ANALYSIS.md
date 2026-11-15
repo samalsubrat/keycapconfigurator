@@ -16,12 +16,12 @@
 | 6 | Escape to deselect | UNKNOWN | Clicking empty canvas only | missing | S | M | L |
 | 7 | Select all (Ctrl+A) | UNKNOWN | None | missing | S | M | L |
 | 8 | Arrow-key nudge (Shift for a bigger step) | UNKNOWN | None; X/Y fields only | missing | S | H | L |
-| 9 | Delete or duplicate a legend | OBSERVED (C3) | Legends are fixed by the artwork; you can only edit text | differs | L (model change) | M | H: breaks the "ids derived from the artwork" rule (README, element ids) |
-| 10 | Add text or icon layers; change icons | OBSERVED (C3); icon picker shown in your screenshot of 2026-11-15 | Replacing any artwork icon with a Lucide icon is done ([impl/icon-replacement.md](impl/icon-replacement.md)). Adding layers is not | partial | L for adding | M | H for adding, same reason |
+| 9 | Delete or duplicate a legend | OBSERVED (C3) | Any layer can be deleted, as an undo step (README, "Layers of a key"). Duplicating is not built | partial | S for duplicating | L | L |
+| 10 | Add text or icon layers; change icons; reorder layers; a picture on a key | OBSERVED (C3); your screenshots of 2026-11-15 | Done, built independently: text, icon and picture layers per key, restacking, Fit / Fill, Lucide icons ([impl/icon-replacement.md](impl/icon-replacement.md), [impl/key-layers.md](impl/key-layers.md)). Added layers have their own ids (`key-rRcCC-addN`), so artwork-derived ids are untouched. Locking a picture's position is not built | done | — | — | — |
 | 11 | Numeric transform, rotate, flip, align | OBSERVED (C4) | X/Y, W/H, angle, flips, six align buttons | done | — | — | — |
 | 12 | Rotate 45° in one step | OBSERVED (C4) | Typed angle only | partial | S | L | L |
 | 13 | Copy and paste transform values | OBSERVED (C5) | None | missing | S | M | L |
-| 14 | Snapping and alignment guides while dragging | UNKNOWN | No dragging on the canvas | missing | L | M | M |
+| 14 | Snapping and alignment guides while dragging | UNKNOWN | Dragging on the canvas moves artwork (Shift: one axis, Escape: cancel). No snapping or guides | partial | M | M | M |
 | 15 | Mixed values in a multi-selection | UNKNOWN | Shows *Mixed* (README) | done | — | — | — |
 | 16 | Apply a style to a whole row | UNKNOWN | Selecting a row group in Layers selects all its keys, then edits apply to all | done | — | — | — |
 | 17 | Colour from a named palette with ΔE matching | OBSERVED (D1–D3) | Free hex picker | differs | M | M | Needs **our own** palette data; none exists. Must not reuse theirs |
@@ -54,5 +54,5 @@ The brief asked to stop here for approval. On 2026-11-15 you replied "complete a
 7. Snapping and guides with canvas dragging (row 14). L.
 8. A palette with ΔE matching (row 17). Needs your palette.
 9. Pricing from a config file (row 23). Needs your prices.
-10. Adding and deleting legend layers (rows 9, 10). Needs a decision to relax the rule that legends come from the artwork.
+10. ~~Adding and deleting legend layers (rows 9, 10).~~ Done on 2026-11-15: see [impl/key-layers.md](impl/key-layers.md).
 11. Add to cart, profiles and languages (rows 24, 25). Need a backend and new artwork.

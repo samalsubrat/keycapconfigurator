@@ -1,4 +1,5 @@
 import type { StoreApi } from 'zustand/vanilla'
+import { removeLayers } from '@/lib/layers'
 import { resolveSelection } from '@/lib/selection'
 import type { DesignModel } from '@/lib/svg/design-model'
 import type { EditorState } from '@/store/editor-store'
@@ -13,9 +14,11 @@ import type { EditorState } from '@/store/editor-store'
  * | Ctrl+Shift+Z, Ctrl+Y           | Redo                                          |
  * | Escape                         | Deselect                                      |
  * | Ctrl+A                         | Select every key (design page)                |
- * | Arrow keys (Shift: ×10)        | Move the selected legends and icons (design page) |
+ * | Arrow keys (Shift: ×10)        | Move the selected legends, icons and pictures (design page) |
+ * | Delete, Backspace              | Delete the selected layers (design page)      |
  *
- * Ctrl also means Cmd on macOS.
+ * Ctrl also means Cmd on macOS. `design` is the design as edited (the
+ * artwork with the document's layer changes).
  */
 
 /** Arrow-key nudge in SVG units, and with Shift. */
@@ -28,6 +31,7 @@ export type ShortcutCommand =
   | { type: 'deselect' }
   | { type: 'select-all' }
   | { type: 'nudge'; dx: number; dy: number }
+  | { type: 'delete-layers' }
 
 type KeyPress = Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>
 
@@ -49,6 +53,7 @@ export function commandOf(e: KeyPress): ShortcutCommand | null {
     return null
   }
   if (key === 'Escape') return { type: 'deselect' }
+  if ((key === 'Delete' || key === 'Backspace') && !e.shiftKey) return { type: 'delete-layers' }
   const arrow = ARROWS[key]
   if (arrow) {
     const step = e.shiftKey ? NUDGE_STEP_LARGE : NUDGE_STEP
@@ -93,8 +98,8 @@ export function runCommand(command: ShortcutCommand, store: StoreApi<EditorState
       return true
     case 'nudge': {
       if (!design || !onDesignPage || state.selection.length === 0) return false
-      const { legends, icons } = resolveSelection(design, state.selection)
-      const ids = [...legends.map(l => l.id), ...icons.map(i => i.id)]
+      const { legends, icons, images } = resolveSelection(design, state.selection)
+      const ids = [...legends.map(l => l.id), ...icons.map(i => i.id), ...images.map(i => i.id)]
       if (ids.length === 0) return false
       // Same ids → same coalesce key, so holding an arrow key is one undo step.
       state.updateOverrides(ids, current => ({
@@ -103,5 +108,9 @@ export function runCommand(command: ShortcutCommand, store: StoreApi<EditorState
       }))
       return true
     }
+    case 'delete-layers':
+      // Only layers picked themselves: a selected key keeps its content.
+      if (!design || !onDesignPage) return false
+      return removeLayers(store, design, state.selection)
   }
 }

@@ -3,14 +3,14 @@ import type { ElementOverrides, ElementStyleOverride, SVGTheme } from '@/app/typ
 import type { FontStyle } from '@/lib/fonts/catalog'
 import { legendFontSpec, legendLocalBox } from '@/lib/fonts/legend-outline'
 import { iconBox, iconOrigin } from '@/lib/selection'
-import type { DesignIcon, DesignKey, DesignLegend, DesignModel } from '@/lib/svg/design-model'
+import type { DesignIcon, DesignImage, DesignKey, DesignLegend, DesignModel } from '@/lib/svg/design-model'
 import type { Box, Point } from '@/lib/svg/geometry'
 
 /**
- * Position and Layout work on *artwork groups*: the legends and icons of one
- * key that are in the selection. Selecting a key selects all of its artwork
- * as one group, so a two-legend key like "!/1" moves, aligns and resizes as a
- * unit, and an icon key like Caps Lock works the same way.
+ * Position and Layout work on *artwork groups*: the legends, icons and
+ * pictures of one key that are in the selection. Selecting a key selects all
+ * of its artwork as one group, so a two-legend key like "!/1" moves, aligns
+ * and resizes as a unit, and an icon key like Caps Lock works the same way.
  *
  * All values are in SVG units, in the key's frame (0,0 is the key's top-left
  * corner), measured on the glyph outlines and icon shapes, ignoring rotation
@@ -31,20 +31,22 @@ export interface ArtworkGroup {
   key: DesignKey
   legends: DesignLegend[]
   icons: DesignIcon[]
+  images: DesignImage[]
 }
 
-/** Group selected legends and icons by the key they sit on. Artwork without a key is left out. */
-export function groupArtwork(model: DesignModel, legends: DesignLegend[], icons: DesignIcon[]): ArtworkGroup[] {
+/** Group selected legends, icons and pictures by the key they sit on. Artwork without a key is left out. */
+export function groupArtwork(model: DesignModel, legends: DesignLegend[], icons: DesignIcon[], images: DesignImage[] = []): ArtworkGroup[] {
   const groups = new Map<string, ArtworkGroup>()
   const groupOf = (keyId: string | null): ArtworkGroup | undefined => {
     const key = keyId ? model.keyById.get(keyId) : undefined
     if (!key) return undefined
     let group = groups.get(key.id)
-    if (!group) { group = { key, legends: [], icons: [] }; groups.set(key.id, group) }
+    if (!group) { group = { key, legends: [], icons: [], images: [] }; groups.set(key.id, group) }
     return group
   }
   for (const legend of legends) groupOf(legend.keyId)?.legends.push(legend)
   for (const icon of icons) groupOf(icon.keyId)?.icons.push(icon)
+  for (const image of images) groupOf(image.keyId)?.images.push(image)
   return [...groups.values()]
 }
 
@@ -52,7 +54,7 @@ export type FontLookup = (family: string, weight: number, style: FontStyle) => F
 
 interface Member {
   id: string
-  kind: 'legend' | 'icon'
+  kind: 'legend' | 'icon' | 'image'
   /** The point the element scales from, in root coordinates, before its offset. */
   origin: Point
   override: ElementStyleOverride | undefined
@@ -97,6 +99,12 @@ export function measureGroups(groups: ArtworkGroup[], overrides: ElementOverride
       const box = iconBox(icon, override)
       const local = { x: 0, y: 0, w: box.w * (override?.scaleX ?? 1), h: box.h * (override?.scaleY ?? 1) }
       members.push({ id: icon.id, kind: 'icon', origin, override, size: null, box: placedBox(origin, override, local) })
+    }
+    for (const image of group.images) {
+      const override = overrides[image.id]
+      const origin = { x: image.box.x, y: image.box.y }
+      const local = { x: 0, y: 0, w: image.box.w * (override?.scaleX ?? 1), h: image.box.h * (override?.scaleY ?? 1) }
+      members.push({ id: image.id, kind: 'image', origin, override, size: null, box: placedBox(origin, override, local) })
     }
     let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity
     for (const { box } of members) {
@@ -159,8 +167,8 @@ export function alignGroups(groups: GroupMetrics[], mode: AlignMode): OverridePa
 
 /**
  * Resize each group to `value` on one dimension, keeping its top-left corner.
- * Proportions constrained: legends scale their font size and icons scale
- * evenly, so both dimensions follow. Otherwise everything is stretched on
+ * Proportions constrained: legends scale their font size, icons and pictures
+ * scale evenly, so both dimensions follow. Otherwise everything is stretched on
  * that axis only.
  */
 export function resizeGroups(groups: GroupMetrics[], dimension: 'w' | 'h', value: number, constrain: boolean): OverridePatches {
@@ -188,6 +196,32 @@ export function resizeGroups(groups: GroupMetrics[], dimension: 'w' | 'h', value
       }
       patches.set(id, patch)
     }
+  }
+  return patches
+}
+
+/**
+ * Place each picture in its key again: `fit` shows the whole picture inside
+ * the key (where it was added), `fill` covers the key and lets the key's
+ * outline crop the rest. Rotation and flips are kept.
+ */
+export function placePictures(images: DesignImage[], model: DesignModel, mode: 'fit' | 'fill'): OverridePatches {
+  const patches: OverridePatches = new Map()
+  for (const image of images) {
+    const key = model.keyById.get(image.keyId)
+    if (!key) continue
+    if (mode === 'fit') {
+      patches.set(image.id, { dx: undefined, dy: undefined, scaleX: undefined, scaleY: undefined })
+      continue
+    }
+    // Rounded up, so the picture never ends a hair short of the key's edge.
+    const scale = Math.ceil(Math.max(key.box.w / image.box.w, key.box.h / image.box.h) * 1000) / 1000
+    patches.set(image.id, {
+      dx: r3(key.box.x + key.box.w / 2 - (image.box.w * scale) / 2 - image.box.x),
+      dy: r3(key.box.y + key.box.h / 2 - (image.box.h * scale) / 2 - image.box.y),
+      scaleX: scale,
+      scaleY: scale,
+    })
   }
   return patches
 }

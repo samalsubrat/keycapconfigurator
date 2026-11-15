@@ -3,12 +3,16 @@
 import React, { useRef } from 'react'
 import { FileDown, FolderOpen, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { designFileName, elementKindOf, parseDesign, serializeDesign } from '@/lib/persistence/design-file'
+import { designFileName, parseDesign, serializeDesign } from '@/lib/persistence/design-file'
 import type { DesignModel } from '@/lib/svg/design-model'
 import { editorStore, useEditorStore } from '@/store/editor-store'
 
-/** Design files bigger than this are refused unread; a full design is a few tens of kB. */
-export const MAX_DESIGN_FILE_BYTES = 1024 * 1024
+/**
+ * Design files bigger than this are refused unread. A design without pictures
+ * is a few tens of kB; its pictures (MAX_DESIGN_PICTURE_BYTES, a third larger
+ * as base64) are the rest.
+ */
+export const MAX_DESIGN_FILE_BYTES = 64 * 1024 * 1024
 
 function download(text: string, filename: string): void {
   const url = URL.createObjectURL(new Blob([text], { type: 'application/json;charset=utf-8' }))
@@ -21,14 +25,14 @@ function download(text: string, filename: string): void {
   URL.revokeObjectURL(url)
 }
 
-/** Read and apply a design file. Exported for tests. */
+/** Read and apply a design file. `design` is the parsed artwork. Exported for tests. */
 export async function openDesignFile(file: File, design: DesignModel): Promise<void> {
   const { importDesign, setNotice } = editorStore.getState()
   if (file.size > MAX_DESIGN_FILE_BYTES) {
     setNotice({ kind: 'error', text: `“${file.name}” is too large to be a design file.` })
     return
   }
-  const result = parseDesign(await file.text(), elementKindOf(design))
+  const result = parseDesign(await file.text(), design)
   if (!result.ok) {
     setNotice({ kind: 'error', text: `Could not open “${file.name}”. ${result.error}` })
     return
@@ -51,8 +55,8 @@ const DesignFileControls = ({ design }: { design: DesignModel | null }) => {
   const setNotice = useEditorStore(s => s.setNotice)
 
   const save = () => {
-    const { designName, theme, overrides } = editorStore.getState()
-    download(serializeDesign({ name: designName, theme, overrides }), designFileName(designName))
+    const { designName, theme, overrides, layers } = editorStore.getState()
+    download(serializeDesign({ name: designName, theme, overrides, layers }), designFileName(designName))
   }
 
   const onFile = (e: React.ChangeEvent<HTMLInputElement>) => {

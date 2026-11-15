@@ -5,7 +5,7 @@ import { RotateCcw, Search } from 'lucide-react'
 import type { ElementOverrides } from '@/app/types'
 import { Button } from '@/components/ui/button'
 import { iconLoadError, searchIcons, useIcon } from '@/lib/icons/lucide'
-import { summarize } from '@/lib/selection'
+import { iconName, summarize } from '@/lib/selection'
 import type { DesignIcon } from '@/lib/svg/design-model'
 import { editorStore } from '@/store/editor-store'
 import { LucidePreview } from './LucideShapes'
@@ -38,14 +38,15 @@ const IconTile = memo(function IconTile({ name, active, disabled, onPick }: {
 })
 
 /**
- * Replace the selected keys' icons with lucide icons, or go back to the
- * file's artwork. Every pick is one undoable step on all selected icons.
+ * Change the selected icons to lucide icons, or go back to what they were:
+ * the file's artwork, or the icon an added layer started as. Every pick is
+ * one undoable step on all selected icons.
  */
 const IconPicker = ({ icons, overrides }: { icons: DesignIcon[]; overrides: ElementOverrides }) => {
   const [query, setQuery] = useState('')
   const ids = icons.map(i => i.id)
   const enabled = ids.length > 0
-  const current = summarize(icons.map(i => overrides[i.id]?.icon ?? null))
+  const current = summarize(icons.map(i => iconName(i, overrides[i.id]) ?? null))
   const replaced = icons.some(i => overrides[i.id]?.icon !== undefined)
   const { names, total } = searchIcons(query, ICON_GRID_LIMIT)
   const error = current.value ? iconLoadError(current.value) : undefined
@@ -61,11 +62,11 @@ const IconPicker = ({ icons, overrides }: { icons: DesignIcon[]; overrides: Elem
         <p className='min-w-0 truncate text-xs text-muted-foreground'>
           Current: <span data-testid='current-icon' className='text-black'>{currentLabel}</span>
         </p>
-        <Button type='button' variant='outline' size='xs' disabled={!enabled || !replaced} onClick={reset} title='Go back to the artwork from the design file'>
+        <Button type='button' variant='outline' size='xs' disabled={!enabled || !replaced} onClick={reset} title='Go back to the icon this layer started with'>
           <RotateCcw /> Original
         </Button>
       </div>
-      {!enabled && <p className='text-xs text-muted-foreground'>Select a key with an icon, such as Caps Lock, Enter or an arrow key.</p>}
+      {!enabled && <p className='text-xs text-muted-foreground'>Select a key with an icon, such as Caps Lock, Enter or an arrow key, or add an icon to a key from the Layers panel.</p>}
       {error && <p role='alert' className='text-xs text-destructive'>{error}</p>}
       <div className='relative'>
         <Search className='pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-gray-400' />

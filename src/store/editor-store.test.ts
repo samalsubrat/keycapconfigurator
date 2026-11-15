@@ -117,6 +117,38 @@ describe('editor store history', () => {
     expect(get().overrides).toEqual({ 'svg-text-1': { fill: '#110000' }, 'svg-text-2': { fontSize: 12 } })
   })
 
+  it('keeps a gesture one step however long it takes, and separate from the next gesture', () => {
+    const { get, advance } = setup()
+    const drag = (step: string, dx: number) => get().updateOverrides(['svg-text-0'], () => ({ dx }), { coalesceKey: step, gesture: true })
+    drag('drag:1', 1)
+    advance(COALESCE_WINDOW_MS * 10)
+    drag('drag:1', 2)
+    advance(COALESCE_WINDOW_MS * 10)
+    drag('drag:1', 3)
+    expect(get().history.past).toHaveLength(1)
+    drag('drag:2', 9)
+    expect(get().history.past).toHaveLength(2)
+    get().undo()
+    expect(get().overrides['svg-text-0']).toEqual({ dx: 3 })
+    get().undo()
+    expect(get().overrides).toEqual({})
+    get().redo()
+    expect(get().overrides['svg-text-0']).toEqual({ dx: 3 })
+  })
+
+  it('takes back a cancelled gesture without leaving anything to redo', () => {
+    const { get } = setup()
+    get().setOverride(['svg-text-0'], { fill: '#ff0000' })
+    get().updateOverrides(['svg-text-0'], () => ({ dx: 5 }), { coalesceKey: 'drag:7', gesture: true })
+    expect(get().revertStep('drag:8')).toBe(false)
+    expect(get().revertStep('drag:7')).toBe(true)
+    expect(get().overrides['svg-text-0']).toEqual({ fill: '#ff0000' })
+    expect(get().history.past).toHaveLength(1)
+    expect(get().history.future).toHaveLength(0)
+    // Only the latest step can be taken back this way.
+    expect(get().revertStep('drag:7')).toBe(false)
+  })
+
   it('applies one edit to several elements as a single step', () => {
     const { get } = setup()
     get().setOverride(['svg-text-1', 'svg-text-2'], { fontWeight: 700 })
@@ -169,6 +201,7 @@ describe('editor store design documents', () => {
     name: 'Ocean',
     theme: { ...defaultTheme, accentColor: '#1188aa' },
     overrides: { 'svg-text-31': { text: 'Ä' } },
+    layers: {},
   }
 
   it('opens a design as one undo step, keeping the name across undo', () => {
@@ -196,6 +229,33 @@ describe('editor store design documents', () => {
     const state = store.getState()
     expect(state.overrides).toEqual(opened.overrides)
     expect(state.history).toEqual({ past: [], future: [] })
+  })
+
+  it('undoes and redoes layer changes together with the overrides made in the same step', () => {
+    const store = createEditorStore()
+    store.getState().applyPatch(draft => {
+      draft.layers['key-r4c02'] = { added: [{ id: 'key-r4c02-add1', kind: 'text' }] }
+      draft.overrides['key-r4c02-add1'] = { text: 'Hi' }
+    })
+    expect(store.getState().history.past).toHaveLength(1)
+    store.getState().undo()
+    expect(store.getState().layers).toEqual({})
+    expect(store.getState().overrides).toEqual({})
+    store.getState().redo()
+    expect(store.getState().layers).toEqual({ 'key-r4c02': { added: [{ id: 'key-r4c02-add1', kind: 'text' }] } })
+    expect(store.getState().overrides).toEqual({ 'key-r4c02-add1': { text: 'Hi' } })
+  })
+
+  it('replaces and restores the layers of an opened design', () => {
+    const store = createEditorStore()
+    const layers = { 'key-r3c12': { removed: ['svg-text-26'] } }
+    store.getState().importDesign({ ...opened, layers })
+    expect(store.getState().layers).toEqual(layers)
+    store.getState().undo()
+    expect(store.getState().layers).toEqual({})
+    store.getState().restoreDesign({ ...opened, layers })
+    expect(store.getState().layers).toEqual(layers)
+    expect(store.getState().history.past).toHaveLength(0)
   })
 
   it('keeps the name and notices out of history', () => {

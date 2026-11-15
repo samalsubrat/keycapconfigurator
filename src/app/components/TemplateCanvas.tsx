@@ -3,7 +3,7 @@
 import React, { memo, useMemo } from 'react'
 import { slotMap } from '@/lib/slot-map'
 import { keyFill, resolveSelection } from '@/lib/selection'
-import type { DesignKey, DesignLegend, DesignModel } from '@/lib/svg/design-model'
+import type { DesignKey, DesignModel } from '@/lib/svg/design-model'
 import { grow } from '@/lib/svg/geometry'
 import { placeOnTemplate, type SlotPlacement } from '@/lib/svg/template-placement'
 import { groupLayerId, SHEETS, type TemplateModel, type TemplateSlot } from '@/lib/svg/template-model'
@@ -11,8 +11,6 @@ import type { SvgNode } from '@/lib/svg/tree'
 import { useEditorStore } from '@/store/editor-store'
 import { KeyContent } from './KeyViews'
 import SvgNodeView from './SvgNodeView'
-
-const NO_LEGENDS: DesignLegend[] = []
 
 /** Paint of a slot no design key uses: none, so the sheet stays clean there. */
 export const SLOT_UNUSED_PAINT = 'none'
@@ -42,17 +40,18 @@ const SlotRect = memo(function SlotRect({ slot, prefix, keyModel }: { slot: Temp
   )
 })
 
-/** The design content of one key, carried into its slot. */
-const SlotContent = memo(function SlotContent({ placement, legends }: { placement: SlotPlacement; legends: DesignLegend[] }) {
+/** The design content of one key, carried into its slot (turned with it, for a tall key in a slot that lies on its side). */
+const SlotContent = memo(function SlotContent({ placement }: { placement: SlotPlacement }) {
   const hidden = useEditorStore(s => s.hiddenIds.includes(placement.slot.id))
   return (
     <g
       data-slot-id={placement.slot.id}
       data-key-id={placement.key.id}
-      transform={`translate(${placement.dx} ${placement.dy})`}
+      transform={placement.transform}
+      data-turned={placement.rotation !== 0 ? placement.rotation : undefined}
       style={{ display: hidden ? 'none' : undefined }}
     >
-      <KeyContent keyModel={placement.key} legends={legends} interactive={false} />
+      <KeyContent keyModel={placement.key} interactive={false} />
     </g>
   )
 })
@@ -75,16 +74,6 @@ const TemplateCanvas = ({ design, template }: TemplateCanvasProps) => {
   const placements = useMemo(() => placeOnTemplate(design, template, slotMap), [design, template])
   const keyBySlot = useMemo(() => new Map(placements.map(p => [p.slot.id, p.key])), [placements])
   const keyOfSlotModel = (slotId: string): DesignKey | undefined => keyBySlot.get(slotId)
-  const legendsByKey = useMemo(() => {
-    const map = new Map<string, DesignLegend[]>()
-    for (const { key } of placements) {
-      map.set(key.id, key.legendIds.flatMap(id => {
-        const legend = design.legendById.get(id)
-        return legend ? [legend] : []
-      }))
-    }
-    return map
-  }, [design, placements])
 
   // Slots of the selected design keys that live on this sheet.
   const highlighted = useMemo(() => {
@@ -132,7 +121,7 @@ const TemplateCanvas = ({ design, template }: TemplateCanvasProps) => {
 
         <g data-layer="legends">
           {placements.map(placement => (
-            <SlotContent key={placement.key.id} placement={placement} legends={legendsByKey.get(placement.key.id) ?? NO_LEGENDS} />
+            <SlotContent key={placement.key.id} placement={placement} />
           ))}
         </g>
 

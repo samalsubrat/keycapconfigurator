@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { ExportError, exportTemplateSvg, fontsNeeded, iconsNeeded } from '@/lib/export/export-template'
 import { ensureFont, getLoadedFont } from '@/lib/fonts/font-store'
 import { ensureIcon, getLoadedIcon } from '@/lib/icons/lucide'
+import { composeDesign } from '@/lib/layers'
 import { slotMap } from '@/lib/slot-map'
 import type { SheetId } from '@/lib/svg/template-model'
 import type { SvgModels } from '@/lib/svg/use-svg-models'
@@ -22,7 +23,7 @@ function download(svg: string, filename: string): void {
   URL.revokeObjectURL(url)
 }
 
-/** Exports the sheet with every legend outlined, after loading the fonts it needs. */
+/** Exports the sheet with every legend outlined, after loading the fonts and icons it needs. `models` holds the parsed artwork. */
 const ExportButton = ({ models, sheet }: { models: SvgModels; sheet: SheetId }) => {
   const [busy, setBusy] = useState(false)
   const [problems, setProblems] = useState<string[]>([])
@@ -31,11 +32,12 @@ const ExportButton = ({ models, sheet }: { models: SvgModels; sheet: SheetId }) 
     setBusy(true)
     setProblems([])
     try {
-      const { overrides, theme, hiddenIds } = editorStore.getState()
+      const { overrides, theme, layers, hiddenIds } = editorStore.getState()
       const input = {
         source: models.templateSources[sheet],
         template: models.templates[sheet],
-        design: models.design,
+        // The document as it is now: the artwork with its layer changes.
+        design: composeDesign(models.design, layers),
         slotMap,
         overrides,
         theme,

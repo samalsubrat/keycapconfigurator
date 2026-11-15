@@ -1,4 +1,4 @@
-import { classifyRow, parseTranslateY, ROW_BOUNDARIES, type LayerNode, type SVGTheme } from '@/app/types'
+import { classifyRow, parseTranslateY, ROW_BOUNDARIES, type LayerNode, type PictureData, type SVGTheme } from '@/app/types'
 import { namespaceCss, parseStyles, styleOf, styleText, type ClassStyles } from './css'
 import {
   applyPoint, centreOf, cluster, contains, elementBox, mode, parseTransform,
@@ -25,7 +25,10 @@ const KEY_CLASS_THEME: Record<string, ThemeColorKey> = {
 export interface RowGroup { id: string; name: string }
 
 export interface DesignLegend {
-  /** `svg-text-N`, N = position among all <text> elements. Stable while the file's order is. */
+  /**
+   * `svg-text-N`, N = position among all <text> elements. Stable while the
+   * file's order is. A text layer added in the editor has `<key id>-add<N>`.
+   */
   id: string
   node: SvgNode
   text: string
@@ -65,7 +68,10 @@ export interface LegendSpan {
 }
 
 export interface DesignIcon {
-  /** `<key id>-icon<N>`: N = position among the key's icons in document order (1-based). */
+  /**
+   * `<key id>-icon<N>`: N = position among the key's icons in document order
+   * (1-based). An icon layer added in the editor has `<key id>-add<N>`.
+   */
   id: string
   keyId: string | null
   node: SvgNode
@@ -73,7 +79,30 @@ export interface DesignIcon {
   box: Box
   /** Fill the icon's classes give it (none of the file's icons set one, so black is the SVG default). */
   defaultFill: string
+  /**
+   * Icons added in the editor only: the lucide icon the layer starts as. Such
+   * an icon has no artwork of its own (`node` is an empty group).
+   */
+  lucide?: string
 }
+
+/** A picture added to a key in the editor. */
+export interface DesignImage extends PictureData {
+  /** `<key id>-add<N>`. */
+  id: string
+  keyId: string
+  /** Where the picture sits before its overrides: fitted inside its key, centred. Root coordinates. */
+  box: Box
+}
+
+/** One layer of a key. */
+export type KeyPart =
+  | { kind: 'legend'; legend: DesignLegend }
+  | { kind: 'icon'; icon: DesignIcon }
+  | { kind: 'image'; image: DesignImage }
+
+export const partId = (part: KeyPart): string =>
+  part.kind === 'legend' ? part.legend.id : part.kind === 'icon' ? part.icon.id : part.image.id
 
 /** Default fill of icons and legends whose classes set none (SVG's initial value). */
 export const DEFAULT_ARTWORK_FILL = '#000000'
@@ -97,6 +126,15 @@ export interface DesignKey {
   rowGroup: RowGroup
   legendIds: string[]
   icons: DesignIcon[]
+  /** Pictures added in the editor (the artwork has none). */
+  images: DesignImage[]
+  /**
+   * Every layer of the key in stacking order, back to front: the order they
+   * are painted in, on screen and in the export. The Layers panel lists them
+   * front to back. The artwork's own layers start as its icons under its
+   * legends, each in reverse file order, so the panel reads in file order.
+   */
+  parts: KeyPart[]
   name: string
 }
 
@@ -111,6 +149,7 @@ export interface DesignModel {
   keyById: Map<string, DesignKey>
   legendById: Map<string, DesignLegend>
   iconById: Map<string, DesignIcon>
+  imageById: Map<string, DesignImage>
   /** Non-key children of the key group (the shadow image), drawn above the caps. */
   keyGroupExtras: SvgNode[]
   /** Top-level groups other than the key and legend groups (the outline). */
@@ -183,6 +222,8 @@ export function buildDesignModel(root: SvgNode): DesignModel {
         rowGroup: classifyRow(shape.box.y + unitHeight / 2),
         legendIds: [],
         icons: [],
+        images: [],
+        parts: [],
         name: '',
       })
     })
@@ -252,10 +293,9 @@ export function buildDesignModel(root: SvgNode): DesignModel {
 
   const legendById = new Map(legends.map(l => [l.id, l]))
   for (const key of keys) {
-    const texts = key.legendIds.map(id => legendById.get(id)?.text ?? '')
-    const size = `${unitText(key.wUnits)}${key.hUnits === 1 ? '' : ` × ${unitText(key.hUnits)}`}u`
-    if (texts.length > 0) key.name = texts.join(' ')
-    else key.name = key.icons.length > 0 ? `Icon key (${size})` : `Blank key (${size})`
+    const keyLegends = key.legendIds.flatMap(id => legendById.get(id) ?? [])
+    key.parts = defaultParts(keyLegends, key.icons, [])
+    key.name = keyName(key, keyLegends)
   }
 
   return {
@@ -267,12 +307,34 @@ export function buildDesignModel(root: SvgNode): DesignModel {
     keyById: new Map(keys.map(k => [k.id, k])),
     legendById,
     iconById: new Map(keys.flatMap(k => k.icons).map(icon => [icon.id, icon])),
+    imageById: new Map(),
     keyGroupExtras: keyGroup.children.filter(node => node.tag !== 'path'),
     otherGroups: root.children.filter(node => node.tag === 'g' && node !== keyGroup && node !== legendGroup),
     strayLegendIds,
     strayIcons,
     unit: { width: unitWidth, height: unitHeight, stepX, stepY },
   }
+}
+
+/**
+ * A key's layers in their default stacking order, back to front: pictures,
+ * then icons, then legends. Icons and legends are each reversed, so the
+ * Layers panel (front to back) lists them in the given order.
+ */
+export function defaultParts(legends: DesignLegend[], icons: DesignIcon[], images: DesignImage[]): KeyPart[] {
+  return [
+    ...images.map((image): KeyPart => ({ kind: 'image', image })),
+    ...[...icons].reverse().map((icon): KeyPart => ({ kind: 'icon', icon })),
+    ...[...legends].reverse().map((legend): KeyPart => ({ kind: 'legend', legend })),
+  ]
+}
+
+/** A key's name: its legends' text, or what it carries instead, with its size. */
+export function keyName(key: Pick<DesignKey, 'wUnits' | 'hUnits' | 'icons' | 'images'>, legends: DesignLegend[]): string {
+  if (legends.length > 0) return legends.map(l => l.text).join(' ')
+  const size = `${unitText(key.wUnits)}${key.hUnits === 1 ? '' : ` × ${unitText(key.hUnits)}`}u`
+  if (key.icons.length > 0) return `Icon key (${size})`
+  return key.images.length > 0 ? `Picture key (${size})` : `Blank key (${size})`
 }
 
 /** "R1" … "R4" for a key, from its row group name. */
@@ -287,7 +349,9 @@ export function iconParts(icon: DesignIcon): number {
 
 /**
  * Layer tree for the design page: row groups in ROW_BOUNDARIES order, then
- * keys left to right. A key with several legends is a group of its legends.
+ * keys left to right. A key with layers is a group of them, listed front to
+ * back (the reverse of the order they are painted in), so each can be
+ * selected on its own; a blank key is a single layer.
  */
 export function buildDesignLayers(model: DesignModel): LayerNode[] {
   const layers: LayerNode[] = []
@@ -301,13 +365,14 @@ export function buildDesignLayers(model: DesignModel): LayerNode[] {
       name: boundary.name,
       type: 'group',
       children: keys.map((key): LayerNode => {
-        // A key with several legends and/or icons is a group of them; otherwise one layer.
-        const parts: LayerNode[] = [
-          ...key.legendIds.map((id): LayerNode => ({ id, name: model.legendById.get(id)?.text ?? id, type: 'layer' })),
-          ...key.icons.map((icon, i): LayerNode => ({ id: icon.id, name: key.icons.length > 1 ? `Icon ${i + 1}` : 'Icon', type: 'layer' })),
-        ]
-        if (parts.length < 2) return { id: key.id, name: key.name, type: 'layer' }
-        return { id: key.id, name: key.name, type: 'group', children: parts }
+        if (key.parts.length === 0) return { id: key.id, name: key.name, type: 'layer' }
+        const children = [...key.parts].reverse().map((part): LayerNode => {
+          if (part.kind === 'legend') return { id: part.legend.id, name: part.legend.text, type: 'layer', kind: 'text' }
+          if (part.kind === 'image') return { id: part.image.id, name: part.image.name || 'Picture', type: 'layer', kind: 'image' }
+          const n = key.icons.indexOf(part.icon) + 1
+          return { id: part.icon.id, name: key.icons.length > 1 ? `Icon ${n}` : 'Icon', type: 'layer', kind: 'icon' }
+        })
+        return { id: key.id, name: key.name, type: 'group', children }
       }),
     })
   }

@@ -3,10 +3,10 @@ import { variantKey, type FontStyle } from '@/lib/fonts/catalog'
 import { legendFontSpec, legendRuns, missingGlyphs, outlineRuns, pathBoxOf } from '@/lib/fonts/legend-outline'
 import type { FontLookup } from '@/lib/legend-geometry'
 import type { IconNode } from '@/lib/icons/lucide'
-import { iconBox, iconFill, iconTransform, keyFill, legendTransform, lucidePlacement } from '@/lib/selection'
+import { iconBox, iconFill, iconName, iconTransform, imageTransform, keyFill, legendTransform, lucidePlacement } from '@/lib/selection'
 import type { ClassStyles } from '@/lib/svg/css'
 import type { Box } from '@/lib/svg/geometry'
-import type { DesignModel } from '@/lib/svg/design-model'
+import type { DesignImage, DesignKey, DesignModel } from '@/lib/svg/design-model'
 import type { SlotMap } from '@/lib/svg/slot-assignment'
 import { placeOnTemplate, type SlotPlacement } from '@/lib/svg/template-placement'
 import { SHEETS, type TemplateModel } from '@/lib/svg/template-model'
@@ -22,8 +22,14 @@ import type { SvgNode } from '@/lib/svg/tree'
  * Geometry is never touched. Every legend is converted
  * to an outlined <path> with opentype.js from the same font file the editor
  * displays; icons are copied as paths with their styles written inline, so
- * nothing depends on either file's stylesheet. Icons replaced by a lucide
- * icon are written as lucide's own stroked shapes.
+ * nothing depends on either file's stylesheet. Lucide icons (replacements and
+ * added icon layers) are written as lucide's own stroked shapes. Pictures are
+ * embedded as <image> elements holding their PNG or JPEG data, cropped to
+ * their key's outline with a <clipPath>. Each key's layers are written back
+ * to front, as they are painted on screen.
+ *
+ * `design` is the composed design (the artwork with the document's layer
+ * changes, see src/lib/layers.ts).
  */
 
 export const LEGENDS_GROUP_ID = 'Legends'
@@ -78,7 +84,7 @@ export function iconsNeeded(input: Pick<ExportInput, 'design' | 'template' | 'sl
   const names = new Set<string>()
   for (const { key } of visiblePlacements(input)) {
     for (const icon of key.icons) {
-      const name = input.overrides[icon.id]?.icon
+      const name = iconName(icon, input.overrides[icon.id])
       if (name && !input.hiddenIds.has(icon.id)) names.add(name)
     }
   }
@@ -221,38 +227,81 @@ function serializeLucide(id: string, transform: string, box: Box, node: IconNode
   ].join('\n')
 }
 
+/** Id of the clip path that crops a key's pictures to the key's outline. */
+export const clipIdOf = (key: DesignKey): string => `${key.id}-clip`
+
+/** The XLink namespace: `xlink:href` is the one way to reference image data that every SVG tool reads. */
+const XLINK_NS = 'http://www.w3.org/1999/xlink'
+
+/**
+ * A picture: its data embedded, stretched over its box, moved and turned by
+ * its overrides, inside a group cropped to its key's outline (as on screen).
+ */
+function serializeImage(image: DesignImage, key: DesignKey, transform: string, opacity: number | undefined): string {
+  return [
+    `      <g${attrs([['clip-path', `url(#${clipIdOf(key)})`]])}>`,
+    `        <image${attrs([
+      ['id', image.id],
+      ['x', r3(image.box.x)],
+      ['y', r3(image.box.y)],
+      ['width', r3(image.box.w)],
+      ['height', r3(image.box.h)],
+      ['preserveAspectRatio', 'none'],
+      ['transform', transform || undefined],
+      ['opacity', opacity !== undefined && opacity !== 100 ? r3(opacity / 100) : undefined],
+      ['xlink:href', image.src],
+    ])}/>`,
+    '      </g>',
+  ].join('\n')
+}
+
 export function exportTemplateSvg(input: ExportInput): string {
   const { design, template, overrides, theme, hiddenIds, fontOf } = input
   const problems: string[] = []
   const keyGroups: string[] = []
+  let hasImages = false
 
   for (const placement of visiblePlacements(input)) {
     const { key, slot } = placement
     const parts: string[] = []
-    for (const icon of key.icons) {
-      if (hiddenIds.has(icon.id)) continue
-      const override = overrides[icon.id]
-      const transform = iconTransform(icon, key, override)
-      if (override?.icon) {
-        const node = input.iconOf(override.icon)
-        if (!node) { problems.push(`${key.name} (${icon.id}): icon "${override.icon}" is not loaded`); continue }
-        parts.push(serializeLucide(icon.id, transform, iconBox(icon, override), node, iconFill(icon, override), override.opacity))
+    let clipped = false
+    for (const part of key.parts) {
+      if (part.kind === 'image') {
+        const { image } = part
+        if (hiddenIds.has(image.id)) continue
+        const override = overrides[image.id]
+        parts.push(serializeImage(image, key, imageTransform(image, key, override), override?.opacity))
+        clipped = true
         continue
       }
-      parts.push([
-        `      <g${attrs([
-          ['id', icon.id],
-          ['transform', transform || undefined],
-          ['fill-opacity', override?.opacity !== undefined && override.opacity !== 100 ? r3(override.opacity / 100) : undefined],
-        ])}>`,
-        serializeInline(icon.node, design.styles, '        ', override?.fill),
-        '      </g>',
-      ].join('\n'))
-    }
 
-    for (const id of key.legendIds) {
-      const legend = design.legendById.get(id)
-      if (!legend || hiddenIds.has(id)) continue
+      if (part.kind === 'icon') {
+        const { icon } = part
+        if (hiddenIds.has(icon.id)) continue
+        const override = overrides[icon.id]
+        const transform = iconTransform(icon, key, override)
+        const name = iconName(icon, override)
+        if (name) {
+          const node = input.iconOf(name)
+          if (!node) { problems.push(`${key.name} (${icon.id}): icon "${name}" is not loaded`); continue }
+          parts.push(serializeLucide(icon.id, transform, iconBox(icon, override), node, iconFill(icon, override), override?.opacity))
+          continue
+        }
+        parts.push([
+          `      <g${attrs([
+            ['id', icon.id],
+            ['transform', transform || undefined],
+            ['fill-opacity', override?.opacity !== undefined && override.opacity !== 100 ? r3(override.opacity / 100) : undefined],
+          ])}>`,
+          serializeInline(icon.node, design.styles, '        ', override?.fill),
+          '      </g>',
+        ].join('\n'))
+        continue
+      }
+
+      const { legend } = part
+      const id = legend.id
+      if (hiddenIds.has(id)) continue
       const override = overrides[id]
       const spec = legendFontSpec(legend, override, theme)
       const runs = legendRuns(legend, override)
@@ -276,8 +325,12 @@ export function exportTemplateSvg(input: ExportInput): string {
     }
 
     if (parts.length === 0) continue
+    if (clipped) {
+      hasImages = true
+      parts.unshift(`      <clipPath${attrs([['id', clipIdOf(key)]])}><path${attrs([['d', key.node.attrs.d]])}/></clipPath>`)
+    }
     keyGroups.push(
-      `    <g${attrs([['id', key.id], ['data-name', `${key.name} in ${slot.id}`], ['transform', `translate(${r3(placement.dx)} ${r3(placement.dy)})`]])}>\n${parts.join('\n')}\n    </g>`,
+      `    <g${attrs([['id', key.id], ['data-name', `${key.name} in ${slot.id}`], ['transform', placement.transform]])}>\n${parts.join('\n')}\n    </g>`,
     )
   }
 
@@ -297,6 +350,8 @@ export function exportTemplateSvg(input: ExportInput): string {
   const close = base.lastIndexOf('</svg>')
   if (close === -1) throw new Error('Template has no closing </svg>')
   const newline = base.includes('\r\n') ? '\r\n' : '\n'
-  const group = `  <g id="${LEGENDS_GROUP_ID}" data-name="Legends">\n${keyGroups.join('\n')}\n  </g>\n`.replace(/\n/g, newline)
+  // Declared here, and only when a picture needs it, so an export without pictures is as before.
+  const xlink = hasImages ? ` xmlns:xlink="${XLINK_NS}"` : ''
+  const group = `  <g id="${LEGENDS_GROUP_ID}" data-name="Legends"${xlink}>\n${keyGroups.join('\n')}\n  </g>\n`.replace(/\n/g, newline)
   return base.slice(0, close) + group + base.slice(close)
 }

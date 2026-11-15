@@ -1,7 +1,7 @@
 'use client'
 
 import React, { useState, useCallback, useMemo, useRef, useEffect } from 'react'
-import { ChevronRight, Pencil, Redo2, Undo2, Eye, EyeOff } from 'lucide-react';
+import { ChevronRight, Pencil, Redo2, Undo2, Eye, EyeOff, Image as ImageIcon, Shapes, Type } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import {
     Combobox,
@@ -15,6 +15,10 @@ import { type LayerNode, type PageId } from '../types';
 import type { DesignModel } from '@/lib/svg/design-model';
 import { selectCanRedo, selectCanUndo, useEditorStore } from '@/store/editor-store';
 import DesignFileControls from './DesignFileControls';
+import LayerToolbar from './LayerToolbar';
+
+/** The glyph in front of a design layer's name, by what the layer draws. */
+const KIND_GLYPH = { text: Type, icon: Shapes, image: ImageIcon } as const;
 
 // ─── Helpers ────────────────────────────────────────────────────────────
 
@@ -106,6 +110,8 @@ interface LayerRowProps {
     hiddenIds: Set<string>;
     hoveredId: string | null;
     renamingId: string | null;
+    /** Layers the user renamed in the panel; their name no longer follows their text. */
+    renamedIds: ReadonlySet<string>;
     onToggleExpand: (id: string) => void;
     onSelect: (id: string, e: React.MouseEvent) => void;
     onToggleVisibility: (id: string) => void;
@@ -117,10 +123,14 @@ interface LayerRowProps {
 
 const LayerRow: React.FC<LayerRowProps> = ({
     node, depth, expandedIds, selectedIds, hiddenIds,
-    hoveredId, renamingId, onToggleExpand, onSelect,
+    hoveredId, renamingId, renamedIds, onToggleExpand, onSelect,
     onToggleVisibility, onSetHovered, onStartRename,
     onFinishRename, onCancelRename,
 }) => {
+    // A text layer is named after what it says now, unless the user renamed it.
+    const liveText = useEditorStore(s => (node.kind === 'text' ? s.overrides[node.id]?.text : undefined));
+    const shownName = renamedIds.has(node.id) || liveText === undefined ? node.name : liveText === '' ? '(empty)' : liveText;
+    const Glyph = node.kind ? KIND_GLYPH[node.kind] : null;
     const isGroup = node.type === 'group';
     const isExpanded = expandedIds.has(node.id);
     const isSelected = selectedIds.has(node.id);
@@ -166,15 +176,17 @@ const LayerRow: React.FC<LayerRowProps> = ({
                     <span className='w-3 shrink-0 mr-0.5' />
                 )}
 
+                {Glyph && <Glyph className='size-3 shrink-0 mr-1 text-gray-500' aria-hidden='true' />}
+
                 {/* Name / rename input */}
                 {isRenaming ? (
                     <RenameInput
-                        initialName={node.name}
+                        initialName={shownName}
                         onFinish={(newName) => onFinishRename(node.id, newName)}
                         onCancel={onCancelRename}
                     />
                 ) : (
-                    <span className='truncate flex-1'>{node.name}</span>
+                    <span className='truncate flex-1'>{shownName}</span>
                 )}
 
                 {/* Visibility toggle (visible on hover or when hidden) */}
@@ -205,6 +217,7 @@ const LayerRow: React.FC<LayerRowProps> = ({
                     hiddenIds={hiddenIds}
                     hoveredId={hoveredId}
                     renamingId={renamingId}
+                    renamedIds={renamedIds}
                     onToggleExpand={onToggleExpand}
                     onSelect={onSelect}
                     onToggleVisibility={onToggleVisibility}
@@ -233,11 +246,13 @@ interface LeftBarProps {
     layerSelection: string[];
     /** The user picked these layers; the page decides what that selects. */
     onLayerSelect: (ids: string[]) => void;
-    /** The parsed design artwork, once loaded; needed to open design files. */
+    /** The design as edited (artwork plus layer changes), once loaded; the layer tools work on it. */
     design?: DesignModel | null;
+    /** The parsed artwork itself, once loaded; design files are checked against it. */
+    artwork?: DesignModel | null;
 }
 
-const LeftBar = ({ layers: pageLayers, layerSelection, onLayerSelect, design = null }: LeftBarProps) => {
+const LeftBar = ({ layers: pageLayers, layerSelection, onLayerSelect, design = null, artwork = null }: LeftBarProps) => {
     const activePage = useEditorStore(s => s.activePage);
     const setActivePage = useEditorStore(s => s.setActivePage);
     const hiddenList = useEditorStore(s => s.hiddenIds);
@@ -268,6 +283,7 @@ const LeftBar = ({ layers: pageLayers, layerSelection, onLayerSelect, design = n
         return result;
     }, [pageLayers, renames]);
     const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+    const renamedIds = useMemo(() => new Set(renames.keys()), [renames]);
     const selectedIds = useMemo(() => new Set(layerSelection), [layerSelection]);
     const hiddenIds = useMemo(() => new Set(hiddenList), [hiddenList]);
 
@@ -404,7 +420,7 @@ const LeftBar = ({ layers: pageLayers, layerSelection, onLayerSelect, design = n
                             <Pencil className='size-4' />
                         </button>
                     </div>
-                    <DesignFileControls design={design} />
+                    <DesignFileControls design={artwork} />
                     {/* <h1 className='font-semibold px-2 py-1 bg-gray-200/60 rounded-sm flex justify-between items-center'>Ratna<Pencil className='size-5 text-gray-600'/></h1> */}
                 </div>
 
@@ -509,7 +525,10 @@ const LeftBar = ({ layers: pageLayers, layerSelection, onLayerSelect, design = n
                     }}
                     data-layers-container
                 >
-                    <h1 className='text-black font-semibold text-sm shrink-0'>Layers</h1>
+                    <div className='flex items-center justify-between pr-2 shrink-0'>
+                        <h1 className='text-black font-semibold text-sm'>Layers</h1>
+                        <LayerToolbar design={design} />
+                    </div>
                     <div
                         ref={layersScrollRef}
                         className='space-y-0.5 flex-1 min-h-0 overflow-y-auto pr-3 pb-3'
@@ -529,6 +548,7 @@ const LeftBar = ({ layers: pageLayers, layerSelection, onLayerSelect, design = n
                                 hiddenIds={hiddenIds}
                                 hoveredId={hoveredId}
                                 renamingId={renamingId}
+                                renamedIds={renamedIds}
                                 onToggleExpand={toggleExpand}
                                 onSelect={handleSelect}
                                 onToggleVisibility={toggleVisibility}

@@ -7,6 +7,7 @@ import RightBar from "./components/RightBar";
 import { loadFontCatalog } from "@/lib/fonts/font-store";
 import { commandOf, isOwnedByControl, runCommand } from "@/lib/keyboard-shortcuts";
 import { useDesignAutosave } from "@/lib/persistence/use-design-autosave";
+import { composeDesign } from "@/lib/layers";
 import { keyOfSlot, slotMap } from "@/lib/slot-map";
 import { resolveSelection } from "@/lib/selection";
 import { buildDesignLayers, type DesignModel } from "@/lib/svg/design-model";
@@ -16,7 +17,7 @@ import { editorStore, useEditorStore } from "@/store/editor-store";
 
 /** Design element ids a design-page layer stands for: itself, or the keys of a row group. */
 function designIdsOfLayer(design: DesignModel, layerId: string): string[] {
-  if (design.keyById.has(layerId) || design.legendById.has(layerId) || design.iconById.has(layerId)) return [layerId];
+  if (design.keyById.has(layerId) || design.legendById.has(layerId) || design.iconById.has(layerId) || design.imageById.has(layerId)) return [layerId];
   return design.keys.filter(key => key.rowGroup.id === layerId).map(key => key.id);
 }
 
@@ -24,30 +25,36 @@ export default function Home() {
   const { models, error } = useSvgModels();
   const activePage = useEditorStore(s => s.activePage);
   const selection = useEditorStore(s => s.selection);
+  const layerEdits = useEditorStore(s => s.layers);
   const sheet = sheetOfPage(activePage);
+
+  // The artwork as parsed, and the design as edited: the artwork with the
+  // layers the user added, removed or reordered (see src/lib/layers.ts).
+  const artwork = models?.design ?? null;
+  const design = useMemo(() => (artwork ? composeDesign(artwork, layerEdits) : null), [artwork, layerEdits]);
 
   // The Layers panel is derived from the active page's SVG, so it is page-scoped.
   const layers = useMemo(() => {
-    if (!models) return [];
-    return sheet ? buildTemplateLayers(models.templates[sheet]) : buildDesignLayers(models.design);
-  }, [models, sheet]);
+    if (!models || !design) return [];
+    return sheet ? buildTemplateLayers(models.templates[sheet]) : buildDesignLayers(design);
+  }, [models, design, sheet]);
 
   // Layers that stand for the current selection: the design ids themselves on
   // the design page, the slots of the selected keys on a template page.
   const layerSelection = useMemo(() => {
-    if (!models) return [];
+    if (!design) return [];
     if (!sheet) return selection;
-    return resolveSelection(models.design, selection).keys.flatMap(key => {
+    return resolveSelection(design, selection).keys.flatMap(key => {
       const ref = slotMap[key.id];
       return ref && ref.sheet === sheet ? [ref.slotId] : [];
     });
-  }, [models, sheet, selection]);
+  }, [design, sheet, selection]);
 
   const handleLayerSelect = useCallback((ids: string[]) => {
-    if (!models) return;
+    if (!models || !design) return;
     const { select } = editorStore.getState();
     if (!sheet) {
-      select(ids.flatMap(id => designIdsOfLayer(models.design, id)));
+      select(ids.flatMap(id => designIdsOfLayer(design, id)));
       return;
     }
     // Template pages are read-only: picking a slot selects the design key
@@ -55,7 +62,7 @@ export default function Home() {
     const slotIds = ids.filter(id => models.templates[sheet].slotById.has(id));
     if (ids.length > 0 && slotIds.length === 0) return;
     select(slotIds.flatMap(id => keyOfSlot.get(id) ?? []));
-  }, [models, sheet]);
+  }, [models, design, sheet]);
 
   // The Google Fonts catalogue, for the font picker.
   useEffect(() => {
@@ -63,8 +70,7 @@ export default function Home() {
   }, []);
 
   // Autosave to this browser, restoring the last design once the artwork is parsed.
-  const design = models?.design ?? null;
-  useDesignAutosave(design);
+  useDesignAutosave(artwork);
 
   // Editor shortcuts (see keyboard-shortcuts.ts), except while a field or a
   // widget that handles its own keys has focus.
@@ -80,8 +86,8 @@ export default function Home() {
 
   return (
     <div className="flex h-screen overflow-hidden">
-      <LeftBar layers={layers} layerSelection={layerSelection} onLayerSelect={handleLayerSelect} design={design} />
-      <MainArea models={models} error={error} />
+      <LeftBar layers={layers} layerSelection={layerSelection} onLayerSelect={handleLayerSelect} design={design} artwork={artwork} />
+      <MainArea models={models} design={design} error={error} />
       <RightBar design={design} />
     </div>
   );

@@ -60,6 +60,8 @@ const LegendView = memo(function LegendView({ legend, keyModel, showSelection }:
     fontWeight: weight,
   }
   if (override?.fontSize !== undefined) style.fontSize = `${override.fontSize}px`
+  // A legend added in the editor has no class, so no stylesheet rule sizes it.
+  else if (legend.className === '' && legend.fontSize !== null) style.fontSize = `${legend.fontSize}px`
   if (override?.fontStyle !== undefined) style.fontStyle = override.fontStyle
   if (override?.fill !== undefined) style.fill = override.fill
   if (override?.opacity !== undefined) style.fillOpacity = override.opacity / 100

@@ -1,6 +1,7 @@
 import type { StoreApi } from 'zustand/vanilla'
+import type { DesignModel } from '@/lib/svg/design-model'
 import type { EditorState } from '@/store/editor-store'
-import { parseDesign, serializeDesign, type ElementKindOf } from './design-file'
+import { parseDesign, serializeDesign } from './design-file'
 
 /**
  * Autosave keeps the design in this browser's localStorage and brings it back
@@ -32,9 +33,9 @@ export type RestoreResult =
 /**
  * Load the autosaved design into the store, if there is one. An autosave that
  * cannot be read is copied to UNREADABLE_KEY first, so the next autosave does
- * not destroy it.
+ * not destroy it. `base` is the parsed artwork.
  */
-export function restoreAutosave(store: StoreApi<EditorState>, storage: DesignStorage, kindOf: ElementKindOf): RestoreResult {
+export function restoreAutosave(store: StoreApi<EditorState>, storage: DesignStorage, base: DesignModel): RestoreResult {
   let text: string | null
   try {
     text = storage.getItem(AUTOSAVE_KEY)
@@ -42,7 +43,7 @@ export function restoreAutosave(store: StoreApi<EditorState>, storage: DesignSto
     return { status: 'failed', error: 'Browser storage is not available, so the design is not saved.' }
   }
   if (text === null) return { status: 'none' }
-  const result = parseDesign(text, kindOf)
+  const result = parseDesign(text, base)
   if (!result.ok) {
     try { storage.setItem(UNREADABLE_KEY, text) } catch { /* nothing more can be done */ }
     return { status: 'failed', error: `Your last design could not be restored. ${result.error}` }
@@ -69,19 +70,23 @@ export function startAutosave(
 
   const write = () => {
     timer = null
-    const { designName, theme, overrides } = store.getState()
+    const { designName, theme, overrides, layers } = store.getState()
     try {
-      storage.setItem(AUTOSAVE_KEY, serializeDesign({ name: designName, theme, overrides }))
+      storage.setItem(AUTOSAVE_KEY, serializeDesign({ name: designName, theme, overrides, layers }))
       failed = false
     } catch {
       // Report once per run of failures, not on every edit.
-      if (!failed) options.onError?.('The design could not be saved in this browser (storage is full or blocked).')
+      // Pictures are the usual cause: browser storage holds only a few megabytes.
+      if (!failed) options.onError?.('The design could not be saved in this browser (storage is full or blocked). Use “Save file” to keep it.')
       failed = true
     }
   }
 
   const unsubscribe = store.subscribe((state, prev) => {
-    if (state.theme === prev.theme && state.overrides === prev.overrides && state.designName === prev.designName) return
+    if (
+      state.theme === prev.theme && state.overrides === prev.overrides
+      && state.layers === prev.layers && state.designName === prev.designName
+    ) return
     if (timer !== null) clearTimeout(timer)
     timer = setTimeout(write, delayMs)
   })

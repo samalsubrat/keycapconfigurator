@@ -150,8 +150,12 @@ describe('legends in the export', () => {
     expect(keyGroups.map(g => g.attrs.id)).toEqual(withContent.map(p => p.key.id))
     for (const p of withContent) {
       const g = keyGroups.find(k => k.attrs.id === p.key.id)
-      expect(g?.attrs.transform).toBe(`translate(${Math.round(p.dx * 1000) / 1000} ${Math.round(p.dy * 1000) / 1000})`)
+      // Centre on centre; a tall key whose slot lies on its side is turned as well.
+      expect(g?.attrs.transform).toBe(p.rotation === 0
+        ? `translate(${Math.round(p.dx * 1000) / 1000} ${Math.round(p.dy * 1000) / 1000})`
+        : p.transform)
     }
+    expect(withContent.filter(p => p.rotation !== 0).map(p => p.key.id).sort()).toEqual(['key-r3c21', 'key-r5c17'])
   })
 
   it('copies icons as shapes with their design styles written inline', () => {

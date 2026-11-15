@@ -4,10 +4,10 @@ import { useEffect, useRef } from 'react'
 import type { DesignModel } from '@/lib/svg/design-model'
 import { editorStore } from '@/store/editor-store'
 import { browserStorage, restoreAutosave, startAutosave } from './autosave'
-import { elementKindOf } from './design-file'
 
 /**
- * Once the artwork is parsed: restore the autosaved design (once), then keep
+ * Once the artwork is parsed (`design` is the artwork itself, without the
+ * document's layer changes): restore the autosaved design (once), then keep
  * saving the document after every change. Pending changes are written when
  * the page is hidden or closed, so the last edit is not lost.
  */
@@ -24,7 +24,7 @@ export function useDesignAutosave(design: DesignModel | null): void {
       restored.current = true
       // Never replace edits made before the artwork finished loading.
       if (editorStore.getState().history.past.length === 0) {
-        const result = restoreAutosave(editorStore, storage, elementKindOf(design))
+        const result = restoreAutosave(editorStore, storage, design)
         if (result.status === 'failed') setNotice({ kind: 'error', text: result.error })
         else if (result.status === 'restored' && result.droppedIds.length > 0) {
           setNotice({ kind: 'info', text: `Restored your last design. ${result.droppedIds.length} edit(s) for elements that are no longer in the artwork were left out.` })

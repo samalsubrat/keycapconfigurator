@@ -120,7 +120,8 @@ describe('Layers panel and canvas selection', () => {
     const eye = row('Esc').querySelector('span.ml-auto')
     if (!eye) throw new Error('no visibility toggle')
     fireEvent.click(eye)
-    expect(state().hiddenIds).toEqual(['R1-R2:group:Layer_10', KEY_ESC])
+    // A key is a group of its layers, so its legend is hidden with it.
+    expect(state().hiddenIds).toEqual(['R1-R2:group:Layer_10', KEY_ESC, 'svg-text-87'])
     expect(canvas.querySelector(`g[data-key-id="${KEY_ESC}"]`)).toHaveProperty('style.display', 'none')
   })
 })
@@ -248,6 +249,7 @@ describe('Saving designs', () => {
     name: 'Ocean',
     theme: { ...defaultTheme, accentColor: '#1188aa' },
     overrides: { 'svg-text-31': { text: 'Ä' } },
+    layers: {},
   }
 
   it('restores the autosaved design on load', async () => {

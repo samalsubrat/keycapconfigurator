@@ -3,9 +3,9 @@ import { defaultTheme } from '@/app/types'
 import { createEditorStore } from '@/store/editor-store'
 import { loadDesignModel } from '@/test/fixtures'
 import { AUTOSAVE_DELAY_MS, AUTOSAVE_KEY, UNREADABLE_KEY, restoreAutosave, startAutosave, type DesignStorage } from './autosave'
-import { elementKindOf, serializeDesign } from './design-file'
+import { serializeDesign } from './design-file'
 
-const kindOf = elementKindOf(loadDesignModel())
+const artwork = loadDesignModel()
 
 function memoryStorage(): DesignStorage & { data: Map<string, string> } {
   const data = new Map<string, string>()
@@ -53,6 +53,24 @@ describe('autosave', () => {
     autosave.stop()
   })
 
+  it('saves layer changes, with the layers in the saved design', () => {
+    const store = createEditorStore()
+    const storage = memoryStorage()
+    const autosave = startAutosave(store, storage)
+    store.getState().applyPatch(draft => {
+      draft.layers['key-r4c02'] = { added: [{ id: 'key-r4c02-add1', kind: 'icon' }], removed: ['svg-text-31'] }
+    })
+    vi.advanceTimersByTime(AUTOSAVE_DELAY_MS)
+    const saved = storage.data.get(AUTOSAVE_KEY) ?? ''
+    expect(JSON.parse(saved).layers).toEqual({ 'key-r4c02': { added: [{ id: 'key-r4c02-add1', kind: 'icon' }], removed: ['svg-text-31'] } })
+    autosave.stop()
+
+    // And a fresh editor gets them back.
+    const next = createEditorStore()
+    expect(restoreAutosave(next, storage, artwork)).toEqual({ status: 'restored', droppedIds: [] })
+    expect(next.getState().layers).toEqual(store.getState().layers)
+  })
+
   it('stops saving when stopped', () => {
     const store = createEditorStore()
     const storage = memoryStorage()
@@ -79,7 +97,7 @@ describe('autosave', () => {
 describe('restore', () => {
   it('does nothing when nothing was saved', () => {
     const store = createEditorStore()
-    expect(restoreAutosave(store, memoryStorage(), kindOf)).toEqual({ status: 'none' })
+    expect(restoreAutosave(store, memoryStorage(), artwork)).toEqual({ status: 'none' })
     expect(store.getState().overrides).toEqual({})
   })
 
@@ -90,8 +108,9 @@ describe('restore', () => {
       name: 'Ocean',
       theme: { ...defaultTheme, alphaColor: '#336699' },
       overrides: { 'svg-text-31': { text: 'Ä' }, 'svg-text-9999': { text: 'gone' } },
+      layers: {},
     }))
-    expect(restoreAutosave(store, storage, kindOf)).toEqual({ status: 'restored', droppedIds: ['svg-text-9999'] })
+    expect(restoreAutosave(store, storage, artwork)).toEqual({ status: 'restored', droppedIds: ['svg-text-9999'] })
     const state = store.getState()
     expect(state.designName).toBe('Ocean')
     expect(state.theme.alphaColor).toBe('#336699')
@@ -103,7 +122,7 @@ describe('restore', () => {
     const store = createEditorStore()
     const storage = memoryStorage()
     storage.data.set(AUTOSAVE_KEY, '{"format":"keycap-configurator.design","version":99}')
-    const result = restoreAutosave(store, storage, kindOf)
+    const result = restoreAutosave(store, storage, artwork)
     expect(result.status).toBe('failed')
     expect(storage.data.get(UNREADABLE_KEY)).toBe('{"format":"keycap-configurator.design","version":99}')
     expect(store.getState().overrides).toEqual({})
@@ -112,6 +131,6 @@ describe('restore', () => {
   it('reports unavailable storage', () => {
     const store = createEditorStore()
     const storage: DesignStorage = { getItem: () => { throw new Error('SecurityError') }, setItem: () => {} }
-    expect(restoreAutosave(store, storage, kindOf).status).toBe('failed')
+    expect(restoreAutosave(store, storage, artwork).status).toBe('failed')
   })
 })

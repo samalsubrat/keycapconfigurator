@@ -6,7 +6,8 @@ import {
   type SavedDesign,
 } from './design-file'
 
-const kindOf = elementKindOf(loadDesignModel())
+const artwork = loadDesignModel()
+const kindOf = elementKindOf(artwork)
 const ICON = 'key-r4c01-icon1'      // Caps Lock icon
 const LEGEND = 'svg-text-31'        // "A"
 const KEY = 'key-r1c01'             // Esc
@@ -19,6 +20,7 @@ const sample: SavedDesign = {
     [KEY]: { fill: '#123456' },
     [ICON]: { scaleX: 2, scaleY: 2, opacity: 50, icon: 'arrow-big-up' },
   },
+  layers: {},
 }
 
 /** A file with one top-level field replaced. */
@@ -27,7 +29,7 @@ const fileWith = (patch: Record<string, unknown>): string =>
 
 describe('design file format', () => {
   it('round-trips a design', () => {
-    const result = parseDesign(serializeDesign(sample), kindOf)
+    const result = parseDesign(serializeDesign(sample), artwork)
     expect(result).toEqual({ ok: true, design: sample, droppedIds: [] })
   })
 
@@ -40,7 +42,7 @@ describe('design file format', () => {
   })
 
   it('leaves out, and lists, overrides for elements the artwork does not have', () => {
-    const result = parseDesign(fileWith({ overrides: { ...sample.overrides, 'svg-text-9999': { text: 'x' } } }), kindOf)
+    const result = parseDesign(fileWith({ overrides: { ...sample.overrides, 'svg-text-9999': { text: 'x' } } }), artwork)
     expect(result).toEqual({ ok: true, design: sample, droppedIds: ['svg-text-9999'] })
   })
 
@@ -62,13 +64,13 @@ describe('design file format', () => {
     ['an icon on a legend', fileWith({ overrides: { [LEGEND]: { icon: 'arrow-right' } } }), 'does not apply to a legend'],
     ['an icon on a key', fileWith({ overrides: { [KEY]: { icon: 'arrow-right' } } }), 'does not apply to a key'],
   ])('refuses %s as a whole', (_case, text, message) => {
-    const result = parseDesign(text, kindOf)
+    const result = parseDesign(text, artwork)
     expect(result.ok).toBe(false)
     if (!result.ok) expect(result.error).toContain(message)
   })
 
   it('drops empty override objects', () => {
-    const result = parseDesign(fileWith({ overrides: { [LEGEND]: {} } }), kindOf)
+    const result = parseDesign(fileWith({ overrides: { [LEGEND]: {} } }), artwork)
     expect(result.ok && result.design.overrides).toEqual({})
   })
 

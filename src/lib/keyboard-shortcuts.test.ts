@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { composeDesign } from '@/lib/layers'
 import { createEditorStore } from '@/store/editor-store'
+import { fixturePicture } from '@/test/fixture-picture'
 import { loadDesignModel } from '@/test/fixtures'
 import { commandOf, isOwnedByControl, NUDGE_STEP_LARGE, runCommand } from './keyboard-shortcuts'
 
@@ -74,6 +76,38 @@ describe('runCommand', () => {
     expect(runCommand({ type: 'nudge', dx: 1, dy: 0 }, store, design)).toBe(false)
     expect(runCommand({ type: 'select-all' }, store, design)).toBe(false)
     expect(store.getState().overrides).toEqual({})
+  })
+
+  it('deletes the selected layers, but never the content of a key that is selected as a whole', () => {
+    const store = createEditorStore()
+    expect(press('Delete')).toEqual({ type: 'delete-layers' })
+    expect(press('Backspace')).toEqual({ type: 'delete-layers' })
+    expect(press('Delete', { ctrlKey: true })).toBeNull()
+
+    store.getState().select('key-r3c12')
+    expect(runCommand({ type: 'delete-layers' }, store, design)).toBe(false)
+    expect(store.getState().layers).toEqual({})
+
+    store.getState().select('svg-text-29')
+    store.getState().setActivePage('r3-r4')
+    expect(runCommand({ type: 'delete-layers' }, store, design)).toBe(false)
+    store.getState().setActivePage('design')
+    expect(runCommand({ type: 'delete-layers' }, store, null)).toBe(false)
+    expect(runCommand({ type: 'delete-layers' }, store, design)).toBe(true)
+    expect(store.getState().layers).toEqual({ 'key-r3c12': { removed: ['svg-text-29'] } })
+    expect(store.getState().selection).toEqual(['key-r3c12'])
+    store.getState().undo()
+    expect(store.getState().layers).toEqual({})
+  })
+
+  it('nudges an added picture with the rest of its key', () => {
+    const store = createEditorStore()
+    store.getState().applyPatch(draft => {
+      draft.layers['key-r4c02'] = { added: [{ id: 'key-r4c02-add1', kind: 'image', ...fixturePicture(8, 8) }] }
+    })
+    store.getState().select('key-r4c02')
+    runCommand({ type: 'nudge', dx: 0, dy: 1 }, store, composeDesign(design, store.getState().layers))
+    expect(store.getState().overrides).toEqual({ 'svg-text-31': { dy: 1 }, 'key-r4c02-add1': { dy: 1 } })
   })
 
   it('selects every key, and deselects', () => {

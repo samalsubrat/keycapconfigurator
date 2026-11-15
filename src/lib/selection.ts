@@ -1,5 +1,5 @@
 import type { ElementOverrides, ElementStyleOverride, SVGTheme } from '@/app/types'
-import type { DesignIcon, DesignKey, DesignLegend, DesignModel } from './svg/design-model'
+import type { DesignIcon, DesignImage, DesignKey, DesignLegend, DesignModel } from './svg/design-model'
 import { centreOf, type Box, type Point } from './svg/geometry'
 
 export interface ResolvedSelection {
@@ -9,13 +9,16 @@ export interface ResolvedSelection {
   legends: DesignLegend[]
   /** Icons the selection edits: selected icons plus every icon of a selected key. */
   icons: DesignIcon[]
+  /** Pictures the selection edits: selected pictures plus every picture of a selected key. */
+  images: DesignImage[]
 }
 
-/** Turn selected ids (key, legend and icon ids) into the keys, legends and icons they stand for. */
+/** Turn selected ids (key and layer ids) into the keys, legends, icons and pictures they stand for. */
 export function resolveSelection(model: DesignModel, selection: readonly string[]): ResolvedSelection {
   const keys = new Map<string, DesignKey>()
   const legends = new Map<string, DesignLegend>()
   const icons = new Map<string, DesignIcon>()
+  const images = new Map<string, DesignImage>()
   const addOwner = (keyId: string | null) => {
     const owner = keyId ? model.keyById.get(keyId) : undefined
     if (owner) keys.set(owner.id, owner)
@@ -29,6 +32,7 @@ export function resolveSelection(model: DesignModel, selection: readonly string[
         if (legend) legends.set(legend.id, legend)
       }
       for (const icon of key.icons) icons.set(icon.id, icon)
+      for (const image of key.images) images.set(image.id, image)
       continue
     }
     const legend = model.legendById.get(id)
@@ -41,9 +45,15 @@ export function resolveSelection(model: DesignModel, selection: readonly string[
     if (icon) {
       icons.set(icon.id, icon)
       addOwner(icon.keyId)
+      continue
+    }
+    const image = model.imageById.get(id)
+    if (image) {
+      images.set(image.id, image)
+      addOwner(image.keyId)
     }
   }
-  return { keys: [...keys.values()], legends: [...legends.values()], icons: [...icons.values()] }
+  return { keys: [...keys.values()], legends: [...legends.values()], icons: [...icons.values()], images: [...images.values()] }
 }
 
 export interface Summary<T> {
@@ -152,9 +162,14 @@ export const LUCIDE_GRID = 24
 export const LUCIDE_MARGIN = 2
 const LUCIDE_LIVE = LUCIDE_GRID - 2 * LUCIDE_MARGIN
 
-/** The box an icon occupies before its overrides: the file's artwork, or its replacement's live area. */
+/** The lucide icon an icon draws: its override, else the one it was added as; none for the file's own artwork. */
+export function iconName(icon: DesignIcon, override: ElementStyleOverride | undefined): string | undefined {
+  return override?.icon ?? icon.lucide
+}
+
+/** The box an icon occupies before its overrides: the file's artwork, or its lucide icon's live area. */
 export function iconBox(icon: DesignIcon, override: ElementStyleOverride | undefined): Box {
-  if (!override?.icon) return icon.box
+  if (!iconName(icon, override)) return icon.box
   const side = Math.max(icon.box.w, icon.box.h)
   const c = centreOf(icon.box)
   return { x: c.x - side / 2, y: c.y - side / 2, w: side, h: side }
@@ -174,18 +189,27 @@ export function iconOrigin(icon: DesignIcon, override?: ElementStyleOverride): P
 }
 
 /**
- * The full transform of an icon: its overrides (offset, rotation, flips, as
- * for legends), then its scale about its own top-left corner.
+ * The full transform of artwork that occupies a box (an icon or a picture):
+ * its overrides (offset, rotation, flips, as for legends), then its scale
+ * about the box's top-left corner.
  */
-export function iconTransform(icon: DesignIcon, key: DesignKey | undefined, override: ElementStyleOverride | undefined): string {
-  const pivot = key ? centreOf(key.box) : centreOf(icon.box)
+function boxTransform(box: Box, pivot: Point, override: ElementStyleOverride | undefined): string {
   const sx = override?.scaleX ?? 1
   const sy = override?.scaleY ?? 1
-  const o = iconOrigin(icon, override)
   const scale = sx !== 1 || sy !== 1
-    ? `translate(${round(o.x)} ${round(o.y)}) scale(${round(sx)} ${round(sy)}) translate(${round(-o.x)} ${round(-o.y)})`
+    ? `translate(${round(box.x)} ${round(box.y)}) scale(${round(sx)} ${round(sy)}) translate(${round(-box.x)} ${round(-box.y)})`
     : ''
   return [legendOverrideTransform(pivot, override), scale].filter(Boolean).join(' ')
+}
+
+/** The full transform of an icon (see boxTransform); rotation and flips pivot on the centre of its key. */
+export function iconTransform(icon: DesignIcon, key: DesignKey | undefined, override: ElementStyleOverride | undefined): string {
+  return boxTransform(iconBox(icon, override), key ? centreOf(key.box) : centreOf(icon.box), override)
+}
+
+/** The full transform of a picture (see boxTransform); rotation and flips pivot on the centre of its key. */
+export function imageTransform(image: DesignImage, key: DesignKey, override: ElementStyleOverride | undefined): string {
+  return boxTransform(image.box, centreOf(key.box), override)
 }
 
 /** Colour an icon is drawn with: its override, else the colour its classes give it. */
