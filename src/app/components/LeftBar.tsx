@@ -1,6 +1,7 @@
 'use client'
 
 import React, { useState, useCallback, useMemo, useRef, useEffect } from 'react'
+import Image from 'next/image';
 import { ChevronRight, Pencil, Redo2, Undo2, Eye, EyeOff, Image as ImageIcon, Shapes, Type } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import {
@@ -391,7 +392,7 @@ const LeftBar = ({ layers: pageLayers, layerSelection, onLayerSelect, design = n
                 {/* header  */}
                 <div className='border-b border-gray-300  p-3 shrink-0'>
                     <div className='flex justify-between items-center pl-2 mb-2'>
-                        Logo
+                        <Image src='/logo.png' alt='Keycap Configurator' width={102} height={36} priority />
                         <div className='flex gap-1 items-center justify-center'>
                             <button type='button' aria-label='Undo' title='Undo (Ctrl+Z)' disabled={!canUndo} onClick={undo} className='text-gray-500 enabled:hover:text-black enabled:cursor-pointer disabled:opacity-40 transition-all duration-300'>
                                 <Undo2 className='size-5' />
