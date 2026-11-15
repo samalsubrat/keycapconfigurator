@@ -1,34 +1,38 @@
 'use client'
 
-import React, { useRef } from 'react'
-import R1R2, { type R1R2Handle } from './R1R2'
-import R3R4, { type R3R4Handle } from './R3R4'
-import Design from './Design'
-import { type LayerNode } from '../types'
-import { type SVGTheme } from './InlineSVG'
+import React from 'react'
+import type { DesignModel } from '@/lib/svg/design-model'
+import { sheetOfPage } from '@/lib/svg/template-model'
+import type { SvgModels } from '@/lib/svg/use-svg-models'
+import { useEditorStore } from '@/store/editor-store'
+import DesignCanvas from './DesignCanvas'
+import ExportButton from './ExportButton'
+import TemplateCanvas from './TemplateCanvas'
 
 interface MainAreaProps {
-    activePage: 'design' | 'r1-r2' | 'r3-r4';
-    onLayersExtracted?: (layers: LayerNode[]) => void;
-    hiddenElementIds?: Set<string>;
-    theme: SVGTheme;
+    models: SvgModels | null;
+    /** The design as edited: the artwork with the document's layer changes. */
+    design: DesignModel | null;
+    error: string | null;
 }
 
-const MainArea = ({ activePage, onLayersExtracted, hiddenElementIds, theme }: MainAreaProps) => {
-    const r1r2Ref = useRef<R1R2Handle>(null)
-    const r3r4Ref = useRef<R3R4Handle>(null)
+const MainArea = ({ models, design, error }: MainAreaProps) => {
+    const activePage = useEditorStore(s => s.activePage)
+    const sheet = sheetOfPage(activePage)
 
     return (
-        <div className="flex flex-col flex-1 h-lvh">
-            {activePage === 'design' && (
-                <Design
-                    onLayersExtracted={onLayersExtracted}
-                    hiddenElementIds={hiddenElementIds}
-                    theme={theme}
-                />
+        <div className="relative flex flex-col flex-1 h-lvh">
+            {error && <div className="p-4 text-sm text-destructive">Error: {error}</div>}
+            {!error && !models && <span className="p-4 text-sm text-muted-foreground">Loading SVG...</span>}
+            {models && design && !sheet && <DesignCanvas model={design} />}
+            {models && design && sheet && (
+                <>
+                    <div className="absolute right-3 top-3 z-10">
+                        <ExportButton models={models} sheet={sheet} />
+                    </div>
+                    <TemplateCanvas design={design} template={models.templates[sheet]} />
+                </>
             )}
-            {activePage === 'r1-r2' && <R1R2 ref={r1r2Ref} className="h-full" />}
-            {activePage === 'r3-r4' && <R3R4 ref={r3r4Ref} className="h-full" />}
         </div>
     )
 }

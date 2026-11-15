@@ -1,0 +1,17 @@
+{
+  "keysWithoutSlot": [],
+  "unusedSlots": [
+    {
+      "slotId": "R1-R2:b6c2",
+      "reason": "The R1-R2 sheet has nine R1-1.25 slots and the layout has seven 1.25u keys. Spare slot (last in reading order)."
+    },
+    {
+      "slotId": "R1-R2:b6c3",
+      "reason": "The R1-R2 sheet has nine R1-1.25 slots and the layout has seven 1.25u keys. Spare slot (last in reading order)."
+    },
+    {
+      "slotId": "R3-R4:b4c7",
+      "reason": "The R3-R4 sheet has 37 R4 1u slots and the layout has 36 R4 1u keys. Spare slot (last in reading order)."
+    }
+  ]
+}
