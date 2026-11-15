@@ -85,9 +85,11 @@ interface ColorPickerProps {
     onChange: (hex: string, opacity: number) => void
     className?: string
     hideOpacity?: boolean
+    /** The selected elements have different colours: show "Mixed" until one is picked. */
+    mixed?: boolean
 }
 
-const ColorPicker: React.FC<ColorPickerProps> = ({ hex, opacity, onChange, className, hideOpacity }) => {
+const ColorPicker: React.FC<ColorPickerProps> = ({ hex, opacity, onChange, className, hideOpacity, mixed }) => {
     const [isOpen, setIsOpen] = useState(false)
     const [hsv, setHsv] = useState(() => hexToHSV(hex))
     const popoverRef = useRef<HTMLDivElement>(null)
@@ -152,7 +154,9 @@ const ColorPicker: React.FC<ColorPickerProps> = ({ hex, opacity, onChange, class
                         />
                     </InputGroupAddon>
                     <InputGroupInput
-                        value={currentHex}
+                        aria-label="Hex colour"
+                        placeholder={mixed ? 'Mixed' : undefined}
+                        value={mixed ? '' : currentHex}
                         onChange={(e) => {
                             const v = e.target.value.replace(/[^0-9a-fA-F]/g, '').slice(0, 6)
                             if (v.length === 6) onChange(v.toUpperCase(), opacity)

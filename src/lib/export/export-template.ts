@@ -1,0 +1,179 @@
+import type { ElementOverrides, SVGTheme } from '@/app/types'
+import { variantKey, type FontStyle } from '@/lib/fonts/catalog'
+import { legendFontSpec, legendRuns, missingGlyphs, outlineRuns, pathBoxOf } from '@/lib/fonts/legend-outline'
+import type { FontLookup } from '@/lib/legend-geometry'
+import { legendTransform } from '@/lib/selection'
+import type { ClassStyles } from '@/lib/svg/css'
+import type { DesignModel } from '@/lib/svg/design-model'
+import type { SlotMap } from '@/lib/svg/slot-assignment'
+import { placeOnTemplate, type SlotPlacement } from '@/lib/svg/template-placement'
+import { SHEETS, type TemplateModel } from '@/lib/svg/template-model'
+import type { SvgNode } from '@/lib/svg/tree'
+
+/**
+ * Export a manufacturing template with the design's legends as outlines.
+ *
+ * The template file is kept byte for byte, with two exceptions: the sheet's
+ * sample legend group (a placeholder "A" in live text) is removed, and one
+ * group, id="Legends", is inserted before </svg>. Every legend is converted
+ * to an outlined <path> with opentype.js from the same font file the editor
+ * displays; icons are copied as paths with their styles written inline, so
+ * nothing depends on either file's stylesheet.
+ */
+
+export const LEGENDS_GROUP_ID = 'Legends'
+
+export class ExportError extends Error {
+  constructor(readonly problems: string[]) {
+    super(`Export failed:\n${problems.join('\n')}`)
+  }
+}
+
+export interface ExportInput {
+  /** The template file exactly as it is in public/. */
+  source: string
+  template: TemplateModel
+  design: DesignModel
+  slotMap: SlotMap
+  overrides: ElementOverrides
+  theme: SVGTheme
+  /** Hidden design layers (keys and legends) are left out of the export. */
+  hiddenIds: ReadonlySet<string>
+  fontOf: FontLookup
+}
+
+export interface FontNeed {
+  family: string
+  weight: number
+  style: FontStyle
+}
+
+function visiblePlacements(input: Pick<ExportInput, 'design' | 'template' | 'slotMap' | 'hiddenIds'>): SlotPlacement[] {
+  return placeOnTemplate(input.design, input.template, input.slotMap).filter(p => !input.hiddenIds.has(p.key.id))
+}
+
+/** The font variants an export of this sheet needs, so they can be loaded first. */
+export function fontsNeeded(input: Pick<ExportInput, 'design' | 'template' | 'slotMap' | 'hiddenIds' | 'overrides' | 'theme'>): FontNeed[] {
+  const needs = new Map<string, FontNeed>()
+  for (const { key } of visiblePlacements(input)) {
+    for (const id of key.legendIds) {
+      const legend = input.design.legendById.get(id)
+      if (!legend || input.hiddenIds.has(id)) continue
+      const spec = legendFontSpec(legend, input.overrides[id], input.theme)
+      needs.set(variantKey(spec.family, spec.weight, spec.style), { family: spec.family, weight: spec.weight, style: spec.style })
+    }
+  }
+  return [...needs.values()]
+}
+
+// ── XML helpers ─────────────────────────────────────────────
+
+const escapeAttr = (value: string): string =>
+  value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+const attrs = (pairs: [string, string | undefined][]): string =>
+  pairs.filter((p): p is [string, string] => p[1] !== undefined).map(([k, v]) => ` ${k}="${escapeAttr(v)}"`).join('')
+
+/** CSS properties that are also SVG presentation attributes, written inline on export. */
+const PRESENTATION = new Set([
+  'fill', 'fill-rule', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-linecap', 'stroke-linejoin',
+  'stroke-miterlimit', 'stroke-dasharray', 'stroke-opacity', 'opacity', 'clip-rule',
+])
+
+/** A design element with its classes replaced by the presentation attributes they set. */
+function serializeInline(node: SvgNode, styles: ClassStyles, indent: string): string {
+  const own: [string, string | undefined][] = []
+  for (const [name, value] of Object.entries(node.attrs)) {
+    if (name === 'class' || name.startsWith('data-') || name.startsWith('xmlns')) continue
+    own.push([name, value])
+  }
+  const resolved: Record<string, string> = {}
+  for (const cls of (node.attrs.class ?? '').split(/\s+/).filter(Boolean)) {
+    for (const [prop, value] of Object.entries(styles.get(cls) ?? {})) {
+      if (PRESENTATION.has(prop) && !(prop in resolved)) resolved[prop] = value
+    }
+  }
+  for (const [prop, value] of Object.entries(resolved)) {
+    if (!(prop in node.attrs)) own.push([prop, value.replace(/px$/, '')])
+  }
+  if (node.children.length === 0) return `${indent}<${node.tag}${attrs(own)}/>`
+  const inner = node.children.map(child => serializeInline(child, styles, `${indent}  `)).join('\n')
+  return `${indent}<${node.tag}${attrs(own)}>\n${inner}\n${indent}</${node.tag}>`
+}
+
+/** Remove the top-level <g id="…"> … </g> from the file text, with its line. */
+export function removeGroup(source: string, id: string): string {
+  const start = source.indexOf(`<g id="${id}"`)
+  if (start === -1) throw new Error(`Template has no group #${id}`)
+  const tag = /<(\/?)g\b[^>]*?(\/?)>/g
+  tag.lastIndex = start
+  let depth = 0
+  let end = -1
+  for (let m = tag.exec(source); m; m = tag.exec(source)) {
+    if (m[2] === '/') continue
+    depth += m[1] === '/' ? -1 : 1
+    if (depth === 0) { end = m.index + m[0].length; break }
+  }
+  if (end === -1) throw new Error(`Template group #${id} is not closed`)
+  const lineStart = source.lastIndexOf('\n', start - 1) + 1
+  const before = source.slice(lineStart, start)
+  const from = /^\s*$/.test(before) ? lineStart : start
+  const to = source[end] === '\r' && source[end + 1] === '\n' ? end + 2 : source[end] === '\n' ? end + 1 : end
+  return source.slice(0, from) + source.slice(to)
+}
+
+// ── Export ──────────────────────────────────────────────────
+
+const r3 = (n: number): string => String(Math.round(n * 1000) / 1000)
+
+export function exportTemplateSvg(input: ExportInput): string {
+  const { design, template, overrides, theme, hiddenIds, fontOf } = input
+  const problems: string[] = []
+  const keyGroups: string[] = []
+
+  for (const placement of visiblePlacements(input)) {
+    const { key, slot } = placement
+    const parts: string[] = []
+    for (const icon of key.icons) parts.push(serializeInline(icon.node, design.styles, '      '))
+
+    for (const id of key.legendIds) {
+      const legend = design.legendById.get(id)
+      if (!legend || hiddenIds.has(id)) continue
+      const override = overrides[id]
+      const spec = legendFontSpec(legend, override, theme)
+      const runs = legendRuns(legend, override)
+      if (spec.size === null) { problems.push(`${key.name} (${id}): no font size`); continue }
+      const font = fontOf(spec.family, spec.weight, spec.style)
+      if (!font) { problems.push(`${key.name} (${id}): font "${spec.family}" ${spec.weight} ${spec.style} is not loaded`); continue }
+      const missing = missingGlyphs(font, runs)
+      if (missing.length > 0) {
+        problems.push(`${key.name} (${id}): "${spec.family}" ${spec.weight} ${spec.style} has no glyph for ${missing.map(ch => `"${ch}"`).join(', ')}`)
+        continue
+      }
+      const path = outlineRuns(font, runs, spec.size)
+      if (!pathBoxOf(path)) continue
+      parts.push(`      <path${attrs([
+        ['id', id],
+        ['d', path.toPathData(3)],
+        ['fill', override?.fill ?? legend.classFill ?? '#000000'],
+        ['fill-opacity', override?.opacity !== undefined && override.opacity !== 100 ? r3(override.opacity / 100) : undefined],
+        ['transform', legendTransform(legend, key, override)],
+      ])}/>`)
+    }
+
+    if (parts.length === 0) continue
+    keyGroups.push(
+      `    <g${attrs([['id', key.id], ['data-name', `${key.name} in ${slot.id}`], ['transform', `translate(${r3(placement.dx)} ${r3(placement.dy)})`]])}>\n${parts.join('\n')}\n    </g>`,
+    )
+  }
+
+  if (problems.length > 0) throw new ExportError(problems)
+
+  const sample = SHEETS[template.sheet].sample
+  const base = sample ? removeGroup(input.source, sample) : input.source
+  const close = base.lastIndexOf('</svg>')
+  if (close === -1) throw new Error('Template has no closing </svg>')
+  const newline = base.includes('\r\n') ? '\r\n' : '\n'
+  const group = `  <g id="${LEGENDS_GROUP_ID}" data-name="Legends">\n${keyGroups.join('\n')}\n  </g>\n`.replace(/\n/g, newline)
+  return base.slice(0, close) + group + base.slice(close)
+}

@@ -1,5 +1,8 @@
 // ─── Shared types for the keycap configurator ──────────────
 
+/** Pages are editor state, not routes. */
+export type PageId = 'design' | 'r1-r2' | 'r3-r4';
+
 export interface LayerNode {
     id: string;
     name: string;
@@ -7,20 +10,53 @@ export interface LayerNode {
     children?: LayerNode[];
 }
 
-/** Per-element style overrides for individual keycaps */
+/**
+ * Per-element overrides, keyed by design element id.
+ *
+ * Legend ids (`svg-text-N`) use every field. Key ids (`key-rNcNN`) use `fill`
+ * only, as the keycap colour.
+ */
 export interface ElementStyleOverride {
-    fill?: string;          // text fill color (#rrggbb)
+    fill?: string;          // fill colour (#rrggbb)
+    opacity?: number;       // fill opacity, 0–100
     fontFamily?: string;
     fontWeight?: number;
     fontSize?: number;
     fontStyle?: 'normal' | 'italic';
+    text?: string;          // replacement legend text
+    dx?: number;            // offset from the legend's original position, in SVG units
+    dy?: number;
+    rotation?: number;      // degrees, clockwise, about the centre of the legend's key
+    flipX?: boolean;        // mirrored left-right about the centre of the legend's key
+    flipY?: boolean;        // mirrored top-bottom about the centre of the legend's key
+    scaleX?: number;        // horizontal stretch about the text origin (Layout W, proportions unlocked)
+    scaleY?: number;        // vertical stretch about the text origin (Layout H, proportions unlocked)
 }
 
-/** Map of element ID → individual style overrides */
-export type ElementOverrides = Map<string, ElementStyleOverride>;
+/** Element id → individual overrides */
+export type ElementOverrides = Record<string, ElementStyleOverride>;
 
-/** Map y-coordinate ranges (in SVG units) to row names */
-const ROW_BOUNDARIES: { maxY: number; id: string; name: string }[] = [
+// ── Colour/font theme ───────────────────────────────────────
+export interface SVGTheme {
+    accentColor: string      // cls-1: ESC, arrows, Enter-area keys
+    modifierColor: string    // cls-3: F-keys, Ctrl/Alt/Super, numpad top
+    alphaColor: string       // cls-6: main alphanumeric keys
+    navColor: string         // cls-7: nav cluster - Ins/Home/PgUp etc.
+    fontFamily: string
+    fontWeight: number
+}
+
+export const defaultTheme: SVGTheme = {
+    accentColor: '#ffffff',
+    modifierColor: '#ffffff',
+    alphaColor: '#ffffff',
+    navColor: '#ffffff',
+    fontFamily: 'Inter',
+    fontWeight: 600,
+}
+
+/** Map y-coordinate ranges (in SVG units) to row names. Order is the layer order. */
+export const ROW_BOUNDARIES: { maxY: number; id: string; name: string }[] = [
     { maxY: 70, id: 'fn-row', name: 'R4 Keycaps (Function)' },
     { maxY: 155, id: 'num-row', name: 'R4 Keycaps (Number)' },
     { maxY: 215, id: 'r3-row', name: 'R3 Keycaps (QWERTY)' },
@@ -29,7 +65,7 @@ const ROW_BOUNDARIES: { maxY: number; id: string; name: string }[] = [
     { maxY: 500, id: 'r1-row', name: 'R1 Keycaps (Bottom)' },
 ];
 
-/** Classify a text element by its y-coordinate into a row group */
+/** Classify a design element by its y-coordinate into a row group */
 export function classifyRow(y: number): { id: string; name: string } {
     for (const b of ROW_BOUNDARIES) {
         if (y < b.maxY) return { id: b.id, name: b.name };
@@ -42,72 +78,4 @@ export function parseTranslateY(transform: string): number | null {
     // Handles: translate(123.45 67.89) or translate(123.45, 67.89)
     const m = transform.match(/translate\(\s*[\d.-]+[\s,]+([\d.-]+)\s*\)/);
     return m ? parseFloat(m[1]) : null;
-}
-
-/** Get readable text content from a <text> element */
-export function getTextContent(el: Element): string {
-    // Collect all text from <tspan> children or direct text
-    const spans = el.querySelectorAll('tspan');
-    if (spans.length > 0) {
-        return Array.from(spans).map(s => s.textContent || '').join('');
-    }
-    return el.textContent?.trim() || '';
-}
-
-/**
- * Scan all <text> elements in an SVG, assign IDs, and build a LayerNode tree.
- * Also returns a flat map of elementId → DOM element for visibility toggling.
- */
-export function extractLayersFromSVG(
-    svg: SVGSVGElement
-): { layers: LayerNode[]; elementMap: Map<string, Element> } {
-    const texts = svg.querySelectorAll('text');
-    const groups = new Map<string, { name: string; children: LayerNode[] }>();
-    const elementMap = new Map<string, Element>();
-
-    // Ensure stable row order
-    for (const b of ROW_BOUNDARIES) {
-        groups.set(b.id, { name: b.name, children: [] });
-    }
-
-    texts.forEach((text, idx) => {
-        const transform = text.getAttribute('transform') || '';
-        const y = parseTranslateY(transform);
-        if (y === null) return;
-
-        const content = getTextContent(text);
-        if (!content.trim()) return;
-
-        const row = classifyRow(y);
-        const elId = `svg-text-${idx}`;
-
-        // Tag the DOM element so we can find it later
-        text.setAttribute('data-layer-id', elId);
-        elementMap.set(elId, text);
-
-        const group = groups.get(row.id);
-        if (group) {
-            group.children.push({
-                id: elId,
-                name: content,
-                type: 'layer',
-            });
-        }
-    });
-
-    // Build layer tree (only include non-empty groups)
-    const layers: LayerNode[] = [];
-    for (const b of ROW_BOUNDARIES) {
-        const g = groups.get(b.id);
-        if (g && g.children.length > 0) {
-            layers.push({
-                id: b.id,
-                name: g.name,
-                type: 'group',
-                children: g.children,
-            });
-        }
-    }
-
-    return { layers, elementMap };
 }

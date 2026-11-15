@@ -11,11 +11,10 @@ import {
     ComboboxItem,
     ComboboxList,
 } from "@/components/ui/combobox"
-import { type LayerNode } from '../types';
+import { type LayerNode, type PageId } from '../types';
+import { selectCanRedo, selectCanUndo, useEditorStore } from '@/store/editor-store';
 
 // ─── Helpers ────────────────────────────────────────────────────────────
-
-const EMPTY_IDS: Set<string> = new Set();
 
 function updateNodeName(nodes: LayerNode[], id: string, newName: string): LayerNode[] {
     return nodes.map(node => {
@@ -32,6 +31,30 @@ function getFlatVisibleIds(nodes: LayerNode[], expandedIds: Set<string>): string
         if (node.type === 'group' && expandedIds.has(node.id) && node.children) {
             result.push(...getFlatVisibleIds(node.children, expandedIds));
         }
+    }
+    return result;
+}
+
+function findLayer(nodes: LayerNode[], id: string): LayerNode | undefined {
+    for (const node of nodes) {
+        if (node.id === id) return node;
+        const found = node.children ? findLayer(node.children, id) : undefined;
+        if (found) return found;
+    }
+    return undefined;
+}
+
+function getDescendantIds(node: LayerNode): string[] {
+    return (node.children ?? []).flatMap(child => [child.id, ...getDescendantIds(child)]);
+}
+
+/** Ids of every group that has one of the targets somewhere below it. */
+function getAncestorIds(nodes: LayerNode[], targets: Set<string>): string[] {
+    const result: string[] = [];
+    for (const node of nodes) {
+        if (!node.children) continue;
+        if (getDescendantIds(node).some(id => targets.has(id))) result.push(node.id);
+        result.push(...getAncestorIds(node.children, targets));
     }
     return result;
 }
@@ -194,16 +217,33 @@ const LayerRow: React.FC<LayerRowProps> = ({
 
 // ─── LeftBar ────────────────────────────────────────────────────────────
 
+const PAGES: { id: PageId; name: string }[] = [
+    { id: 'design', name: 'Design' },
+    { id: 'r1-r2', name: 'R1-R2 Template' },
+    { id: 'r3-r4', name: 'R3-R4 Template' },
+];
+
 interface LeftBarProps {
-    activePage: 'design' | 'r1-r2' | 'r3-r4';
-    onPageChange: (page: 'design' | 'r1-r2' | 'r3-r4') => void;
-    svgLayers?: LayerNode[];
-    hiddenIds?: Set<string>;
-    onHiddenIdsChange?: (ids: Set<string>) => void;
-    externalSelectedId?: string | null;
+    /** Layer tree of the active page (derived from that page's SVG). */
+    layers: LayerNode[];
+    /** Ids of the layers that stand for the current selection on this page. */
+    layerSelection: string[];
+    /** The user picked these layers; the page decides what that selects. */
+    onLayerSelect: (ids: string[]) => void;
 }
 
-const LeftBar = ({ activePage, onPageChange, svgLayers, hiddenIds: externalHiddenIds, onHiddenIdsChange, externalSelectedId }: LeftBarProps) => {
+const LeftBar = ({ layers: pageLayers, layerSelection, onLayerSelect }: LeftBarProps) => {
+    const activePage = useEditorStore(s => s.activePage);
+    const setActivePage = useEditorStore(s => s.setActivePage);
+    const hiddenList = useEditorStore(s => s.hiddenIds);
+    const setHiddenIds = useEditorStore(s => s.setHiddenIds);
+    const undo = useEditorStore(s => s.undo);
+    const redo = useEditorStore(s => s.redo);
+    const canUndo = useEditorStore(selectCanUndo);
+    const canRedo = useEditorStore(selectCanRedo);
+    const showKeycapUnits = useEditorStore(s => s.showKeycapUnits);
+    const setShowKeycapUnits = useEditorStore(s => s.setShowKeycapUnits);
+
     const [projectName, setProjectName] = useState('Keycap Configurator');
     const projectNameRef = useRef<HTMLInputElement>(null);
     const frameworks = ["Cherry", "OEM", "DSA", "XDA", "MDA"]
@@ -211,40 +251,43 @@ const LeftBar = ({ activePage, onPageChange, svgLayers, hiddenIds: externalHidde
     const subLegends = ["None", "Devanagari", "Japanese", "Roman"]
     const keycapUnits = ["Hide", "Show"]
 
-    // ── Layers state (populated from SVG when available) ─────────────
-    // Layer names shown in the panel = extracted SVG layers + local renames
+    // ── Layers (page-scoped: derived from the active page's SVG) ─────
+    // Names shown in the panel = derived layers + local renames
     const [renames, setRenames] = useState<Map<string, string>>(new Map());
     const layers = useMemo(() => {
-        let result = svgLayers ?? [];
+        let result = pageLayers;
         renames.forEach((name, id) => {
             result = updateNodeName(result, id, name);
         });
         return result;
-    }, [svgLayers, renames]);
+    }, [pageLayers, renames]);
     const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
-    const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-    // Visibility is owned by the parent; this panel only reads and requests changes
-    const hiddenIds = externalHiddenIds ?? EMPTY_IDS;
+    const selectedIds = useMemo(() => new Set(layerSelection), [layerSelection]);
+    const hiddenIds = useMemo(() => new Set(hiddenList), [hiddenList]);
 
-    // Sync external selection from canvas double-click (adjusted during render
-    // when the prop changes, instead of in an effect)
-    const [syncedExternalId, setSyncedExternalId] = useState<string | null | undefined>(undefined);
-    if (syncedExternalId !== externalSelectedId) {
-        setSyncedExternalId(externalSelectedId);
-        if (externalSelectedId) {
-            setSelectedIds(new Set([externalSelectedId]));
-            // Auto-expand the parent group so the selected item is visible
-            const parent = layers.find(group => group.children?.some(c => c.id === externalSelectedId));
-            if (parent && !expandedIds.has(parent.id)) {
-                setExpandedIds(new Set(expandedIds).add(parent.id));
-            }
-        } else {
-            setSelectedIds(new Set());
-        }
-    }
     const [hoveredId, setHoveredId] = useState<string | null>(null);
     const [renamingId, setRenamingId] = useState<string | null>(null);
     const [lastSelectedId, setLastSelectedId] = useState<string | null>(null);
+
+    // Adjusted during render when the page or selection changes, instead of in an effect:
+    // - A new page starts with every layer group collapsed.
+    // - On the same page, a new selection (for example from the canvas)
+    //   expands the groups that contain it, so the selected layers are visible.
+    const selectionKey = layerSelection.join('|');
+    const [syncedSelectionKey, setSyncedSelectionKey] = useState('');
+    const [syncedPage, setSyncedPage] = useState(activePage);
+    if (syncedPage !== activePage) {
+        setSyncedPage(activePage);
+        setSyncedSelectionKey(selectionKey);
+        setExpandedIds(new Set());
+        setHoveredId(null);
+        setRenamingId(null);
+        setLastSelectedId(null);
+    } else if (syncedSelectionKey !== selectionKey) {
+        setSyncedSelectionKey(selectionKey);
+        const missing = getAncestorIds(layers, selectedIds).filter(id => !expandedIds.has(id));
+        if (missing.length > 0) setExpandedIds(new Set([...expandedIds, ...missing]));
+    }
 
     const toggleExpand = useCallback((id: string) => {
         setExpandedIds(prev => {
@@ -260,12 +303,10 @@ const LeftBar = ({ activePage, onPageChange, svgLayers, hiddenIds: externalHidde
 
         if (e.ctrlKey || e.metaKey) {
             // Toggle individual selection
-            setSelectedIds(prev => {
-                const next = new Set(prev);
-                if (next.has(id)) next.delete(id);
-                else next.add(id);
-                return next;
-            });
+            const next = new Set(selectedIds);
+            if (next.has(id)) next.delete(id);
+            else next.add(id);
+            onLayerSelect([...next]);
             setLastSelectedId(id);
         } else if (e.shiftKey && lastSelectedId) {
             // Range selection
@@ -274,30 +315,26 @@ const LeftBar = ({ activePage, onPageChange, svgLayers, hiddenIds: externalHidde
             const endIdx = visibleIds.indexOf(id);
             if (startIdx !== -1 && endIdx !== -1) {
                 const [from, to] = startIdx < endIdx ? [startIdx, endIdx] : [endIdx, startIdx];
-                setSelectedIds(new Set(visibleIds.slice(from, to + 1)));
+                onLayerSelect(visibleIds.slice(from, to + 1));
             }
         } else {
             // Single selection
-            setSelectedIds(new Set([id]));
+            onLayerSelect([id]);
             setLastSelectedId(id);
         }
-    }, [renamingId, lastSelectedId, layers, expandedIds]);
+    }, [renamingId, lastSelectedId, layers, expandedIds, selectedIds, onLayerSelect]);
 
     const toggleVisibility = useCallback((id: string) => {
         const next = new Set(hiddenIds);
-        if (next.has(id)) next.delete(id);
-        else next.add(id);
-        // Also toggle all children if it's a group
-        const group = layers.find(l => l.id === id);
-        if (group?.children) {
-            const shouldHide = !hiddenIds.has(id);
-            group.children.forEach(child => {
-                if (shouldHide) next.add(child.id);
-                else next.delete(child.id);
-            });
+        const shouldHide = !hiddenIds.has(id);
+        // A group takes all of its descendants with it
+        const node = findLayer(layers, id);
+        for (const target of [id, ...(node ? getDescendantIds(node) : [])]) {
+            if (shouldHide) next.add(target);
+            else next.delete(target);
         }
-        onHiddenIdsChange?.(next);
-    }, [layers, hiddenIds, onHiddenIdsChange]);
+        setHiddenIds([...next]);
+    }, [layers, hiddenIds, setHiddenIds]);
 
     const startRename = useCallback((id: string) => {
         setRenamingId(id);
@@ -315,20 +352,8 @@ const LeftBar = ({ activePage, onPageChange, svgLayers, hiddenIds: externalHidde
     }, []);
 
     const clearSelection = useCallback(() => {
-        if (!renamingId) setSelectedIds(new Set());
-    }, [renamingId]);
-
-    const layersContainerRef = useRef<HTMLDivElement>(null);
-
-    useEffect(() => {
-        const handleClickOutside = (e: MouseEvent) => {
-            if (layersContainerRef.current && !layersContainerRef.current.contains(e.target as Node)) {
-                if (!renamingId) setSelectedIds(new Set());
-            }
-        };
-        document.addEventListener('mousedown', handleClickOutside);
-        return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, [renamingId]);
+        if (!renamingId) onLayerSelect([]);
+    }, [renamingId, onLayerSelect]);
 
     return (
         <>
@@ -338,8 +363,12 @@ const LeftBar = ({ activePage, onPageChange, svgLayers, hiddenIds: externalHidde
                     <div className='flex justify-between items-center pl-2 mb-2'>
                         Logo
                         <div className='flex gap-1 items-center justify-center'>
-                            <Undo2 className='size-5 text-gray-500 hover:text-black cursor-pointer transition-all duration-300' />
-                            <Redo2 className='size-5 text-gray-500 hover:text-black cursor-pointer transition-all duration-300' />
+                            <button type='button' aria-label='Undo' title='Undo (Ctrl+Z)' disabled={!canUndo} onClick={undo} className='text-gray-500 enabled:hover:text-black enabled:cursor-pointer disabled:opacity-40 transition-all duration-300'>
+                                <Undo2 className='size-5' />
+                            </button>
+                            <button type='button' aria-label='Redo' title='Redo (Ctrl+Shift+Z)' disabled={!canRedo} onClick={redo} className='text-gray-500 enabled:hover:text-black enabled:cursor-pointer disabled:opacity-40 transition-all duration-300'>
+                                <Redo2 className='size-5' />
+                            </button>
                         </div>
                     </div>
                     <div className='relative'>
@@ -408,7 +437,11 @@ const LeftBar = ({ activePage, onPageChange, svgLayers, hiddenIds: externalHidde
                             </ComboboxList>
                         </ComboboxContent>
                     </Combobox>
-                    <Combobox items={keycapUnits} defaultValue="Hide">
+                    <Combobox
+                        items={keycapUnits}
+                        value={showKeycapUnits ? 'Show' : 'Hide'}
+                        onValueChange={(value) => { if (value !== null) setShowKeycapUnits(value === 'Show') }}
+                    >
                         <div className='relative'>
                             <span className='absolute top-1 left-3 text-xs text-muted-foreground z-10'>Keycap Units</span>
                             <ComboboxInput placeholder="Display units" className='h-12 [&_input]:pt-4 bg-gray-100' />
@@ -429,11 +462,10 @@ const LeftBar = ({ activePage, onPageChange, svgLayers, hiddenIds: externalHidde
 
                 {/* layers  */}
                 <div
-                    ref={layersContainerRef}
                     className='border-b border-gray-300  p-3 space-y-2'
                     onMouseDown={(e) => {
                         // Only clear if clicking directly on the container, not on a layer row
-                        if (e.target === e.currentTarget || (e.target as HTMLElement).closest('[data-layers-container]') === e.currentTarget) {
+                        if (e.target === e.currentTarget) {
                             clearSelection();
                         }
                     }}
@@ -466,24 +498,17 @@ const LeftBar = ({ activePage, onPageChange, svgLayers, hiddenIds: externalHidde
                 {/* Pages  */}
                 <div className='p-3 space-y-2'>
                     <h1 className='text-black font-semibold text-sm'>Pages</h1>
-                    <div
-                        className={`-ml-1 pl-2 py-1 text-sm rounded-sm cursor-pointer ${activePage === 'design' ? 'bg-gray-200 font-medium' : 'text-gray-700 hover:bg-gray-100'}`}
-                        onClick={() => onPageChange('design')}
-                    >
-                        Design
-                    </div>
-                    <div
-                        className={`-ml-1 pl-2 py-1 text-sm rounded-sm cursor-pointer ${activePage === 'r1-r2' ? 'bg-gray-200 font-medium' : 'text-gray-700 hover:bg-gray-100'}`}
-                        onClick={() => onPageChange('r1-r2')}
-                    >
-                        R1-R2 Template
-                    </div>
-                    <div
-                        className={`-ml-1 pl-2 py-1 text-sm rounded-sm cursor-pointer ${activePage === 'r3-r4' ? 'bg-gray-200 font-medium' : 'text-gray-700 hover:bg-gray-100'}`}
-                        onClick={() => onPageChange('r3-r4')}
-                    >
-                        R3-R4 Template
-                    </div>
+                    {PAGES.map(page => (
+                        <div
+                            key={page.id}
+                            role='button'
+                            aria-current={activePage === page.id ? 'page' : undefined}
+                            className={`-ml-1 pl-2 py-1 text-sm rounded-sm cursor-pointer ${activePage === page.id ? 'bg-gray-200 font-medium' : 'text-gray-700 hover:bg-gray-100'}`}
+                            onClick={() => setActivePage(page.id)}
+                        >
+                            {page.name}
+                        </div>
+                    ))}
                 </div>
             </div>
         </>
