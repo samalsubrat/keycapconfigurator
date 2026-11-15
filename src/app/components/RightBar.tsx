@@ -18,10 +18,10 @@ import { hasVariant, nearestVariant, variantKey, type FontStyle } from '@/lib/fo
 import { addFontFiles, familyVariants, getLoadedFont, useFontStore } from '@/lib/fonts/font-store'
 import { legendFontSpec } from '@/lib/fonts/legend-outline'
 import {
-  alignGroups, groupLegends, groupPosition, measureGroups, moveGroups, resizeGroups,
+  alignGroups, groupArtwork, groupPosition, measureGroups, moveGroups, resizeGroups,
   type AlignMode, type OverridePatches,
 } from '@/lib/legend-geometry'
-import { keyFill, legendStyle, resolveSelection, summarize, type LegendStyle, type ResolvedSelection } from '@/lib/selection'
+import { iconFill, keyFill, legendStyle, resolveSelection, summarize, type LegendStyle, type ResolvedSelection } from '@/lib/selection'
 import type { DesignModel, ThemeColorKey } from '@/lib/svg/design-model'
 import { editorStore, useEditorStore } from '@/store/editor-store'
 import type { ElementStyleOverride, SVGTheme } from '../types'
@@ -34,7 +34,7 @@ const stripHash = (c: string) => {
 }
 const addHash = (c: string) => c.startsWith('#') ? c : `#${c.toLowerCase()}`
 
-const NOTHING_SELECTED: ResolvedSelection = { keys: [], legends: [] }
+const NOTHING_SELECTED: ResolvedSelection = { keys: [], legends: [], icons: [] }
 const MIXED = '__mixed__'
 const NOT_AVAILABLE = 'Not available yet'
 const round2 = (n: number) => Math.round(n * 100) / 100
@@ -137,7 +137,7 @@ const RightBar = ({ design }: RightBarProps) => {
   // ── What the selection stands for ──
   // Selected ids are key ids and legend ids. Legend controls edit the selected
   // legends plus every legend of a selected key; key controls edit the keys.
-  const { keys, legends } = useMemo(
+  const { keys, legends, icons: selectedIcons } = useMemo(
     () => (design ? resolveSelection(design, selection) : NOTHING_SELECTED),
     [design, selection],
   )
@@ -145,9 +145,12 @@ const RightBar = ({ design }: RightBarProps) => {
   const legendIds = legends.map(l => l.id)
   const hasKeys = keys.length > 0
   const hasLegends = legends.length > 0
+  // Legends and icons: what Position, Layout, angle, flips and fill act on.
+  const artworkIds = [...legendIds, ...selectedIcons.map(i => i.id)]
+  const hasArtwork = artworkIds.length > 0
 
   // ── Geometry of the selected legend groups (needs their fonts) ──
-  const groups = useMemo(() => (design ? groupLegends(design, legends) : []), [design, legends])
+  const groups = useMemo(() => (design ? groupArtwork(design, legends, selectedIcons) : []), [design, legends, selectedIcons])
   const measured = useMemo(
     () => measureGroups(groups, overrides, theme, getLoadedFont),
     // fontStatus changes when a font finishes loading.
@@ -155,12 +158,12 @@ const RightBar = ({ design }: RightBarProps) => {
     [groups, overrides, theme, fontStatus],
   )
   const metrics = measured.ok ? measured.groups : []
-  const canMeasure = hasLegends && measured.ok
-  const geometryHint = !hasLegends ? undefined
+  const canMeasure = hasArtwork && measured.ok
+  const geometryHint = !hasArtwork ? undefined
     : !measured.ok && measured.reason === 'loading' ? 'Loading font…'
       : !measured.ok ? 'Nothing to measure (empty legend)'
         : undefined
-  const geometryPlaceholder = hasLegends && !measured.ok && measured.reason === 'loading' ? '…' : '—'
+  const geometryPlaceholder = hasArtwork && !measured.ok && measured.reason === 'loading' ? '…' : '—'
 
   const posX = summarize(metrics.map(m => round2(groupPosition(m).x)))
   const posY = summarize(metrics.map(m => round2(groupPosition(m).y)))
@@ -169,9 +172,14 @@ const RightBar = ({ design }: RightBarProps) => {
 
   const styles = legends.map(l => legendStyle(l, overrides[l.id], theme))
   const of = <K extends keyof LegendStyle>(name: K) => summarize(styles.map(s => s[name]))
-  const rotation = of('rotation')
-  const flipX = of('flipX'), flipY = of('flipY')
-  const fill = of('fill'), opacity = of('opacity')
+  // Shared by legends and icons.
+  const iconOverrides = selectedIcons.map(i => overrides[i.id])
+  const both = <T,>(fromLegends: T[], fromIcons: T[]) => summarize([...fromLegends, ...fromIcons])
+  const rotation = both(styles.map(s => s.rotation), iconOverrides.map(o => o?.rotation ?? 0))
+  const flipX = both(styles.map(s => s.flipX), iconOverrides.map(o => o?.flipX ?? false))
+  const flipY = both(styles.map(s => s.flipY), iconOverrides.map(o => o?.flipY ?? false))
+  const fill = both(styles.map(s => s.fill), selectedIcons.map(i => iconFill(i, overrides[i.id])))
+  const opacity = both(styles.map(s => s.opacity), iconOverrides.map(o => o?.opacity ?? 100))
   const fontFamily = of('fontFamily'), fontWeight = of('fontWeight')
   const fontSize = of('fontSize'), fontStyle = of('fontStyle')
   const keyColor = summarize(keys.map(k => keyFill(k, overrides, theme)))
@@ -186,6 +194,9 @@ const RightBar = ({ design }: RightBarProps) => {
   const setLegends = (override: ElementStyleOverride) => editorStore.getState().setOverride(legendIds, override)
   const updateLegends = (update: (current: ElementStyleOverride, id: string) => ElementStyleOverride) =>
     editorStore.getState().updateOverrides(legendIds, update)
+  const setArtwork = (override: ElementStyleOverride) => editorStore.getState().setOverride(artworkIds, override)
+  const updateArtwork = (update: (current: ElementStyleOverride, id: string) => ElementStyleOverride) =>
+    editorStore.getState().updateOverrides(artworkIds, update)
   const applyPatches = (patches: OverridePatches) => {
     if (patches.size === 0) return
     editorStore.getState().updateOverrides([...patches.keys()], (_current, id) => patches.get(id) ?? {})
@@ -205,7 +216,7 @@ const RightBar = ({ design }: RightBarProps) => {
     const patch: ElementStyleOverride = {}
     if (hex !== shownFillHex || (fill.mixed && nextOpacity === shownOpacity)) patch.fill = addHash(hex)
     if (nextOpacity !== shownOpacity) patch.opacity = nextOpacity
-    setLegends(patch)
+    setArtwork(patch)
   }
 
   // ── Fonts ──
@@ -320,26 +331,26 @@ const RightBar = ({ design }: RightBarProps) => {
             <NumberField
               className='overflow-hidden h-8'
               label={<img src="/Angle.svg" alt="" className='text-muted-foreground max-h-5' style={{ filter: 'invert(0.5)' }} />}
-              name="Angle" value={rotation.value} mixed={rotation.mixed} disabled={!hasLegends}
-              onCommit={value => setLegends({ rotation: ((value % 360) + 360) % 360 })}
+              name="Angle" value={rotation.value} mixed={rotation.mixed} disabled={!hasArtwork}
+              onCommit={value => setArtwork({ rotation: ((value % 360) + 360) % 360 })}
             />
 
             <ButtonGroup className='h-full'>
               <Button
-                variant="outline" size="sm" aria-label="Rotate 90°" disabled={!hasLegends}
-                onClick={() => updateLegends(current => ({ rotation: ((current.rotation ?? 0) + 90) % 360 }))}
+                variant="outline" size="sm" aria-label="Rotate 90°" disabled={!hasArtwork}
+                onClick={() => updateArtwork(current => ({ rotation: ((current.rotation ?? 0) + 90) % 360 }))}
               >
                 <RotateCwSquare />
               </Button>
               <Button
-                variant="outline" size="sm" aria-label="Flip horizontal" aria-pressed={flipX.value === true} disabled={!hasLegends}
-                onClick={() => setLegends({ flipX: flipX.mixed ? true : !flipX.value })}
+                variant="outline" size="sm" aria-label="Flip horizontal" aria-pressed={flipX.value === true} disabled={!hasArtwork}
+                onClick={() => setArtwork({ flipX: flipX.mixed ? true : !flipX.value })}
               >
                 <FlipHorizontal2 />
               </Button>
               <Button
-                variant="outline" size="sm" aria-label="Flip vertical" aria-pressed={flipY.value === true} disabled={!hasLegends}
-                onClick={() => setLegends({ flipY: flipY.mixed ? true : !flipY.value })}
+                variant="outline" size="sm" aria-label="Flip vertical" aria-pressed={flipY.value === true} disabled={!hasArtwork}
+                onClick={() => setArtwork({ flipY: flipY.mixed ? true : !flipY.value })}
               >
                 <FlipVertical2 />
               </Button>
@@ -392,7 +403,7 @@ const RightBar = ({ design }: RightBarProps) => {
               opacity={shownOpacity}
               mixed={fill.mixed}
               onChange={changeLegendFill}
-              className={!hasLegends ? 'pointer-events-none opacity-50' : ''}
+              className={!hasArtwork ? 'pointer-events-none opacity-50' : ''}
             />
           </div>
 

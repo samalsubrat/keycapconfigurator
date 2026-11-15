@@ -56,9 +56,18 @@ export interface LegendSpan {
 }
 
 export interface DesignIcon {
+  /** `<key id>-icon<N>`: N = position among the key's icons in document order (1-based). */
+  id: string
+  keyId: string | null
   node: SvgNode
+  /** Geometry box in root coordinates. */
   box: Box
+  /** Fill the icon's classes give it (none of the file's icons set one, so black is the SVG default). */
+  defaultFill: string
 }
+
+/** Default fill of icons and legends whose classes set none (SVG's initial value). */
+export const DEFAULT_ARTWORK_FILL = '#000000'
 
 export interface DesignKey {
   /** `key-rNcNN`: physical row (1-based) and column within it (1-based, two digits). */
@@ -92,6 +101,7 @@ export interface DesignModel {
   legends: DesignLegend[]
   keyById: Map<string, DesignKey>
   legendById: Map<string, DesignLegend>
+  iconById: Map<string, DesignIcon>
   /** Non-key children of the key group (the shadow image), drawn above the caps. */
   keyGroupExtras: SvgNode[]
   /** Top-level groups other than the key and legend groups (the outline). */
@@ -222,8 +232,11 @@ export function buildDesignModel(root: SvgNode): DesignModel {
     if (!box) continue
     const c = centreOf(box)
     const key = keyAt(c.x, c.y)
-    if (key) key.icons.push({ node, box })
-    else strayIcons.push({ node, box })
+    const shapes = node.tag === 'g' ? leaves(node) : [node]
+    const fills = new Set(shapes.map(s => styleOf(styles, s, 'fill') ?? DEFAULT_ARTWORK_FILL))
+    const defaultFill = fills.size === 1 ? [...fills][0] : DEFAULT_ARTWORK_FILL
+    if (key) key.icons.push({ id: `${key.id}-icon${key.icons.length + 1}`, keyId: key.id, node, box, defaultFill })
+    else strayIcons.push({ id: `stray-icon${strayIcons.length + 1}`, keyId: null, node, box, defaultFill })
   }
 
   const legendById = new Map(legends.map(l => [l.id, l]))
@@ -242,6 +255,7 @@ export function buildDesignModel(root: SvgNode): DesignModel {
     legends,
     keyById: new Map(keys.map(k => [k.id, k])),
     legendById,
+    iconById: new Map(keys.flatMap(k => k.icons).map(icon => [icon.id, icon])),
     keyGroupExtras: keyGroup.children.filter(node => node.tag !== 'path'),
     otherGroups: root.children.filter(node => node.tag === 'g' && node !== keyGroup && node !== legendGroup),
     strayLegendIds,
@@ -276,13 +290,13 @@ export function buildDesignLayers(model: DesignModel): LayerNode[] {
       name: boundary.name,
       type: 'group',
       children: keys.map((key): LayerNode => {
-        if (key.legendIds.length < 2) return { id: key.id, name: key.name, type: 'layer' }
-        return {
-          id: key.id,
-          name: key.name,
-          type: 'group',
-          children: key.legendIds.map(id => ({ id, name: model.legendById.get(id)?.text ?? id, type: 'layer' })),
-        }
+        // A key with several legends and/or icons is a group of them; otherwise one layer.
+        const parts: LayerNode[] = [
+          ...key.legendIds.map((id): LayerNode => ({ id, name: model.legendById.get(id)?.text ?? id, type: 'layer' })),
+          ...key.icons.map((icon, i): LayerNode => ({ id: icon.id, name: key.icons.length > 1 ? `Icon ${i + 1}` : 'Icon', type: 'layer' })),
+        ]
+        if (parts.length < 2) return { id: key.id, name: key.name, type: 'layer' }
+        return { id: key.id, name: key.name, type: 'group', children: parts }
       }),
     })
   }

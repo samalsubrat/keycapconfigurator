@@ -1,18 +1,25 @@
 import type { ElementOverrides, ElementStyleOverride, SVGTheme } from '@/app/types'
-import type { DesignKey, DesignLegend, DesignModel } from './svg/design-model'
+import type { DesignIcon, DesignKey, DesignLegend, DesignModel } from './svg/design-model'
 import { centreOf, type Point } from './svg/geometry'
 
 export interface ResolvedSelection {
-  /** Keys the selection touches: selected keys plus the keys of selected legends. */
+  /** Keys the selection touches: selected keys plus the keys of selected legends and icons. */
   keys: DesignKey[]
   /** Legends the selection edits: selected legends plus every legend of a selected key. */
   legends: DesignLegend[]
+  /** Icons the selection edits: selected icons plus every icon of a selected key. */
+  icons: DesignIcon[]
 }
 
-/** Turn selected ids (key ids and legend ids) into the keys and legends they stand for. */
+/** Turn selected ids (key, legend and icon ids) into the keys, legends and icons they stand for. */
 export function resolveSelection(model: DesignModel, selection: readonly string[]): ResolvedSelection {
   const keys = new Map<string, DesignKey>()
   const legends = new Map<string, DesignLegend>()
+  const icons = new Map<string, DesignIcon>()
+  const addOwner = (keyId: string | null) => {
+    const owner = keyId ? model.keyById.get(keyId) : undefined
+    if (owner) keys.set(owner.id, owner)
+  }
   for (const id of selection) {
     const key = model.keyById.get(id)
     if (key) {
@@ -21,16 +28,22 @@ export function resolveSelection(model: DesignModel, selection: readonly string[
         const legend = model.legendById.get(legendId)
         if (legend) legends.set(legend.id, legend)
       }
+      for (const icon of key.icons) icons.set(icon.id, icon)
       continue
     }
     const legend = model.legendById.get(id)
     if (legend) {
       legends.set(legend.id, legend)
-      const owner = legend.keyId ? model.keyById.get(legend.keyId) : undefined
-      if (owner) keys.set(owner.id, owner)
+      addOwner(legend.keyId)
+      continue
+    }
+    const icon = model.iconById.get(id)
+    if (icon) {
+      icons.set(icon.id, icon)
+      addOwner(icon.keyId)
     }
   }
-  return { keys: [...keys.values()], legends: [...legends.values()] }
+  return { keys: [...keys.values()], legends: [...legends.values()], icons: [...icons.values()] }
 }
 
 export interface Summary<T> {
@@ -69,7 +82,7 @@ export const DEFAULT_LEGEND_FILL = '#000000'
 
 export function legendStyle(legend: DesignLegend, override: ElementStyleOverride | undefined, theme: SVGTheme): LegendStyle {
   return {
-    fill: override?.fill ?? DEFAULT_LEGEND_FILL,
+    fill: override?.fill ?? legend.classFill ?? DEFAULT_LEGEND_FILL,
     opacity: override?.opacity ?? 100,
     fontFamily: override?.fontFamily ?? theme.fontFamily,
     fontWeight: override?.fontWeight ?? theme.fontWeight,
@@ -127,6 +140,31 @@ export function legendTransform(legend: DesignLegend, key: DesignKey | undefined
   return [legendOverrideTransform(legendPivot(legend, key), override), legend.node.attrs.transform, stretch]
     .filter(Boolean)
     .join(' ')
+}
+
+/** Where an icon is scaled from: the top-left corner of its box. */
+export function iconOrigin(icon: DesignIcon): Point {
+  return { x: icon.box.x, y: icon.box.y }
+}
+
+/**
+ * The full transform of an icon: its overrides (offset, rotation, flips, as
+ * for legends), then its scale about its own top-left corner.
+ */
+export function iconTransform(icon: DesignIcon, key: DesignKey | undefined, override: ElementStyleOverride | undefined): string {
+  const pivot = key ? centreOf(key.box) : centreOf(icon.box)
+  const sx = override?.scaleX ?? 1
+  const sy = override?.scaleY ?? 1
+  const o = iconOrigin(icon)
+  const scale = sx !== 1 || sy !== 1
+    ? `translate(${round(o.x)} ${round(o.y)}) scale(${round(sx)} ${round(sy)}) translate(${round(-o.x)} ${round(-o.y)})`
+    : ''
+  return [legendOverrideTransform(pivot, override), scale].filter(Boolean).join(' ')
+}
+
+/** Colour an icon is drawn with: its override, else the colour its classes give it. */
+export function iconFill(icon: DesignIcon, override: ElementStyleOverride | undefined): string {
+  return override?.fill ?? icon.defaultFill
 }
 
 /** A font family as a CSS font-family value, quoted, with a generic fallback. */

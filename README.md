@@ -36,18 +36,18 @@ Design page interactions:
 | Click a layer | Select it on the canvas; a row group selects all of its keys |
 | Ctrl+Z / Ctrl+Shift+Z (or Ctrl+Y) | Undo / redo |
 
-Template pages are read-only. They highlight the slot of each selected design key. Picking a slot in their Layers panel selects the design key printed in it. Switching pages collapses every layer group.
+Template pages are read-only. Each slot is painted with the colour of the design key printed in it (its own colour, else its Key Colors theme colour), so with the default design every slot starts white and none of the template files' old colours show. Slots no key uses stay unpainted and get a dashed outline on screen only; the sheet sits on light grey so white slots stay visible. Template pages highlight the slot of each selected design key. Picking a slot in their Layers panel selects the design key printed in it. Switching pages collapses every layer group.
 
 ### Position and Layout
 
-Position and Layout act on *legend groups*: the legends of one key that are in the selection. Selecting a key selects all of its legends as one group, so a two-legend key such as `!/1` moves, aligns and resizes as a unit. Several selected keys are each handled within their own key.
+Position and Layout act on *artwork groups*: the legends and icons of one key that are in the selection. Selecting a key selects all of its artwork as one group, so a two-legend key such as `!/1` or an icon key such as Caps Lock moves, aligns and resizes as a unit. Angle, flips and Character Fill apply to icons as well; Typography applies to legends only. Several selected keys are each handled within their own key.
 
-- **X / Y** is the top-left corner of the legends' glyph outlines, measured from the key's top-left corner, ignoring rotation and flips.
+- **X / Y** is the top-left corner of the glyph outlines and icon shapes, measured from the key's top-left corner, ignoring rotation and flips.
 - **Align** buttons place each group inside its own key. Left and right use an inset of 13 units and top and bottom 8, the insets the design file's own legends most often use (measured with Inter SemiBold).
-- **W / H** is the size of the glyph outlines. With proportions locked (the default), changing W or H scales the font size; unlocked, it stretches the legend on that axis. The top-left corner stays put.
+- **W / H** is the size of the glyph outlines and icon shapes. With proportions locked (the default), changing W or H scales legends' font size and scales icons evenly; unlocked, it stretches them on that axis. The top-left corner stays put.
 - **Angle and flips** pivot on the centre of the key, so legends stay on their cap.
 
-Measuring needs the legend's font, so these controls show "…" until the font has loaded.
+Measuring a legend needs its font, so these controls show "…" until the font has loaded. Icons are measured from their shapes and need nothing.
 
 ### Fonts
 
@@ -66,8 +66,9 @@ So the app needs a Node server (`pnpm start`, not a static export) with outbound
 
 ### Export
 
-**Export SVG** on a template page downloads `<sheet>-legends.svg`. The template file is copied byte for byte, with two changes:
+**Export SVG** on a template page downloads `<sheet>-legends.svg`. The template file is copied byte for byte, with three changes (geometry is never touched):
 
+- Each slot rect gets `style="fill:…;stroke:…"` with its design key's colour, or `none` for a spare slot.
 - The sheet's sample legend group (R1-R2's placeholder "A") is removed.
 - One group, `id="Legends"`, is added before `</svg>`. It holds one sub-group per key (`id="key-r4c02"` and so on), moved into its slot. Every legend is an outlined `<path>` made with opentype.js, and icons are copied as paths with their styles written inline.
 
@@ -104,11 +105,12 @@ The SVG files carry no per-key or per-slot ids, so ids are derived. They are sta
 
 | Id | Meaning | Derived from |
 | --- | --- | --- |
+| `key-rRcCC-iconN` | An icon | Its key, and its position among that key's icons |
 | `svg-text-N` | A legend | Position among all `<text>` elements of `FullPreview.svg` (the editor's original scheme) |
 | `key-rRcCC` | A key shape | Physical row (top to bottom) and column within it (left to right) |
 | `R1-R2:bBcC`, `R3-R4:bBcC` | A template slot | Band (top to bottom) and column of the slot rect on its sheet |
 
-Overrides are keyed by these ids. A legend id takes every override field. A key id takes `fill`, which is the cap colour.
+Overrides are keyed by these ids. A legend id takes every override field. An icon id takes the position, size, rotation, flip, fill and opacity fields. A key id takes `fill`, which is the cap colour (and the colour of its template slot).
 
 Slot labels ("R2", "R1-1.25", "ADD", …) are drawn as line work in the templates, so code cannot read them. They are transcribed in `SLOT_LABELS` (`src/lib/svg/template-model.ts`), and `pnpm audit:svg` fails if the transcription stops fitting the files.
 

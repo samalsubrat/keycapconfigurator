@@ -2,7 +2,7 @@ import type { ElementOverrides, SVGTheme } from '@/app/types'
 import { variantKey, type FontStyle } from '@/lib/fonts/catalog'
 import { legendFontSpec, legendRuns, missingGlyphs, outlineRuns, pathBoxOf } from '@/lib/fonts/legend-outline'
 import type { FontLookup } from '@/lib/legend-geometry'
-import { legendTransform } from '@/lib/selection'
+import { iconTransform, keyFill, legendTransform } from '@/lib/selection'
 import type { ClassStyles } from '@/lib/svg/css'
 import type { DesignModel } from '@/lib/svg/design-model'
 import type { SlotMap } from '@/lib/svg/slot-assignment'
@@ -13,9 +13,11 @@ import type { SvgNode } from '@/lib/svg/tree'
 /**
  * Export a manufacturing template with the design's legends as outlines.
  *
- * The template file is kept byte for byte, with two exceptions: the sheet's
- * sample legend group (a placeholder "A" in live text) is removed, and one
- * group, id="Legends", is inserted before </svg>. Every legend is converted
+ * The template file is kept byte for byte, with three exceptions: each slot
+ * rect gets style="fill:…;stroke:…" with the colour of its design key (spare
+ * slots: none), the sheet's sample legend group (a placeholder "A" in live
+ * text) is removed, and one group, id="Legends", is inserted before </svg>.
+ * Geometry is never touched. Every legend is converted
  * to an outlined <path> with opentype.js from the same font file the editor
  * displays; icons are copied as paths with their styles written inline, so
  * nothing depends on either file's stylesheet.
@@ -80,8 +82,11 @@ const PRESENTATION = new Set([
   'stroke-miterlimit', 'stroke-dasharray', 'stroke-opacity', 'opacity', 'clip-rule',
 ])
 
-/** A design element with its classes replaced by the presentation attributes they set. */
-function serializeInline(node: SvgNode, styles: ClassStyles, indent: string): string {
+/**
+ * A design element with its classes replaced by the presentation attributes
+ * they set. `fill`, when given, replaces the fill of every shape.
+ */
+function serializeInline(node: SvgNode, styles: ClassStyles, indent: string, fill?: string): string {
   const own: [string, string | undefined][] = []
   for (const [name, value] of Object.entries(node.attrs)) {
     if (name === 'class' || name.startsWith('data-') || name.startsWith('xmlns')) continue
@@ -94,27 +99,68 @@ function serializeInline(node: SvgNode, styles: ClassStyles, indent: string): st
     }
   }
   for (const [prop, value] of Object.entries(resolved)) {
-    if (!(prop in node.attrs)) own.push([prop, value.replace(/px$/, '')])
+    if (!(prop in node.attrs) && !(prop === 'fill' && fill !== undefined)) own.push([prop, value.replace(/px$/, '')])
+  }
+  if (fill !== undefined && node.tag !== 'g') {
+    const i = own.findIndex(([name]) => name === 'fill')
+    if (i === -1) own.push(['fill', fill])
+    else own[i] = ['fill', fill]
   }
   if (node.children.length === 0) return `${indent}<${node.tag}${attrs(own)}/>`
-  const inner = node.children.map(child => serializeInline(child, styles, `${indent}  `)).join('\n')
+  const inner = node.children.map(child => serializeInline(child, styles, `${indent}  `, fill)).join('\n')
   return `${indent}<${node.tag}${attrs(own)}>\n${inner}\n${indent}</${node.tag}>`
 }
 
-/** Remove the top-level <g id="…"> … </g> from the file text, with its line. */
-export function removeGroup(source: string, id: string): string {
+/** Where <g id="…"> starts, where its opening tag ends, where its </g> starts and ends. */
+function groupRange(source: string, id: string): { start: number; openEnd: number; closeStart: number; end: number } {
   const start = source.indexOf(`<g id="${id}"`)
   if (start === -1) throw new Error(`Template has no group #${id}`)
   const tag = /<(\/?)g\b[^>]*?(\/?)>/g
   tag.lastIndex = start
   let depth = 0
-  let end = -1
+  let openEnd = -1
   for (let m = tag.exec(source); m; m = tag.exec(source)) {
     if (m[2] === '/') continue
+    if (depth === 0 && m[1] !== '/') openEnd = m.index + m[0].length
     depth += m[1] === '/' ? -1 : 1
-    if (depth === 0) { end = m.index + m[0].length; break }
+    if (depth === 0) return { start, openEnd, closeStart: m.index, end: m.index + m[0].length }
   }
-  if (end === -1) throw new Error(`Template group #${id} is not closed`)
+  throw new Error(`Template group #${id} is not closed`)
+}
+
+const PAINT = /^(#[0-9a-fA-F]{3}|#[0-9a-fA-F]{6}|none)$/
+
+/**
+ * Paint children of a group by position: child `i` gets
+ * style="fill:P;stroke:P" for `paints.get(i)`. Every child must be a
+ * self-closing element without a style attribute, and there must be exactly
+ * `expectedChildren` of them; anything else throws rather than guessing.
+ */
+export function paintGroupChildren(source: string, groupId: string, paints: ReadonlyMap<number, string>, expectedChildren: number): string {
+  const range = groupRange(source, groupId)
+  const inner = source.slice(range.openEnd, range.closeStart)
+  const element = /<([a-zA-Z][\w:-]*)\b([^>]*?)(\/?)>/g
+  let out = ''
+  let last = 0
+  let index = 0
+  for (const m of inner.matchAll(element)) {
+    if (m[3] !== '/') throw new Error(`#${groupId}: <${m[1]}> has content; expected only self-closing shapes`)
+    const paint = paints.get(index)
+    if (paint !== undefined) {
+      if (!PAINT.test(paint)) throw new Error(`#${groupId}: invalid colour "${paint}"`)
+      if (/\sstyle\s*=/.test(m[2])) throw new Error(`#${groupId}: child ${index} already has a style attribute`)
+      out += `${inner.slice(last, m.index)}<${m[1]}${m[2].replace(/\s+$/, '')} style="fill:${paint};stroke:${paint}"/>`
+      last = m.index + m[0].length
+    }
+    index++
+  }
+  if (index !== expectedChildren) throw new Error(`#${groupId}: ${index} children in the file, ${expectedChildren} in the model`)
+  return source.slice(0, range.openEnd) + out + inner.slice(last) + source.slice(range.closeStart)
+}
+
+/** Remove the top-level <g id="…"> … </g> from the file text, with its line. */
+export function removeGroup(source: string, id: string): string {
+  const { start, end } = groupRange(source, id)
   const lineStart = source.lastIndexOf('\n', start - 1) + 1
   const before = source.slice(lineStart, start)
   const from = /^\s*$/.test(before) ? lineStart : start
@@ -134,7 +180,20 @@ export function exportTemplateSvg(input: ExportInput): string {
   for (const placement of visiblePlacements(input)) {
     const { key, slot } = placement
     const parts: string[] = []
-    for (const icon of key.icons) parts.push(serializeInline(icon.node, design.styles, '      '))
+    for (const icon of key.icons) {
+      if (hiddenIds.has(icon.id)) continue
+      const override = overrides[icon.id]
+      const transform = iconTransform(icon, key, override)
+      parts.push([
+        `      <g${attrs([
+          ['id', icon.id],
+          ['transform', transform || undefined],
+          ['fill-opacity', override?.opacity !== undefined && override.opacity !== 100 ? r3(override.opacity / 100) : undefined],
+        ])}>`,
+        serializeInline(icon.node, design.styles, '        ', override?.fill),
+        '      </g>',
+      ].join('\n'))
+    }
 
     for (const id of key.legendIds) {
       const legend = design.legendById.get(id)
@@ -169,8 +228,17 @@ export function exportTemplateSvg(input: ExportInput): string {
 
   if (problems.length > 0) throw new ExportError(problems)
 
-  const sample = SHEETS[template.sheet].sample
-  const base = sample ? removeGroup(input.source, sample) : input.source
+  // Slots take the colour of the design key printed in them; spare slots are left unpainted.
+  const paints = new Map<number, string>()
+  const keyBySlot = new Map(placeOnTemplate(design, template, input.slotMap).map(p => [p.slot.id, p.key]))
+  for (const slot of template.slots) {
+    const key = keyBySlot.get(slot.id)
+    paints.set(slot.docIndex, key ? keyFill(key, overrides, theme) : 'none')
+  }
+
+  const config = SHEETS[template.sheet]
+  const painted = paintGroupChildren(input.source, config.colors, paints, template.colorsGroup.children.length)
+  const base = config.sample ? removeGroup(painted, config.sample) : painted
   const close = base.lastIndexOf('</svg>')
   if (close === -1) throw new Error('Template has no closing </svg>')
   const newline = base.includes('\r\n') ? '\r\n' : '\n'

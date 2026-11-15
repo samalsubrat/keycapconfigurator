@@ -20,26 +20,35 @@ function propsOf(node: SvgNode, prefix: string): Record<string, string> {
   return props
 }
 
-function render(node: SvgNode, prefix: string, key?: number): React.ReactNode {
+/** Paint that replaces the file's own on every shape of a subtree (inline style beats classes). */
+export interface Paint {
+  fill?: string
+  stroke?: string
+}
+
+function render(node: SvgNode, prefix: string, paint: Paint | undefined, key?: number): React.ReactNode {
   // Stylesheets are emitted once, namespaced, by the canvas that owns the SVG.
   if (node.tag === 'style' || node.tag === 'defs') return null
-  const children: React.ReactNode[] = node.children.map((child, i) => render(child, prefix, i))
+  const children: React.ReactNode[] = node.children.map((child, i) => render(child, prefix, paint, i))
   if (node.children.length === 0 && node.text.trim() !== '') children.push(node.text)
-  return createElement(node.tag, { ...propsOf(node, prefix), key }, ...children)
+  const props: Record<string, unknown> = { ...propsOf(node, prefix), key }
+  if (paint && node.tag !== 'g') props.style = { fill: paint.fill, stroke: paint.stroke }
+  return createElement(node.tag, props, ...children)
 }
 
 interface SvgNodeViewProps {
   node: SvgNode
   /** Class prefix of the SVG this node came from. */
   prefix: string
+  paint?: Paint
 }
 
 /**
  * Renders a parsed SVG subtree as React elements, with its classes
- * namespaced. Memoised on the node, so static artwork renders once.
+ * namespaced. Memoised on the node and paint, so static artwork renders once.
  */
-const SvgNodeView = memo(function SvgNodeView({ node, prefix }: SvgNodeViewProps) {
-  return <>{render(node, prefix)}</>
-})
+const SvgNodeView = memo(function SvgNodeView({ node, prefix, paint }: SvgNodeViewProps) {
+  return <>{render(node, prefix, paint)}</>
+}, (a, b) => a.node === b.node && a.prefix === b.prefix && a.paint?.fill === b.paint?.fill && a.paint?.stroke === b.paint?.stroke)
 
 export default SvgNodeView

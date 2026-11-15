@@ -1,17 +1,20 @@
 import type { Font } from 'opentype.js'
 import type { ElementOverrides, ElementStyleOverride, SVGTheme } from '@/app/types'
-import { legendFontSpec, legendLocalBox } from '@/lib/fonts/legend-outline'
-import type { DesignKey, DesignLegend, DesignModel } from '@/lib/svg/design-model'
-import type { Box } from '@/lib/svg/geometry'
 import type { FontStyle } from '@/lib/fonts/catalog'
+import { legendFontSpec, legendLocalBox } from '@/lib/fonts/legend-outline'
+import { iconOrigin } from '@/lib/selection'
+import type { DesignIcon, DesignKey, DesignLegend, DesignModel } from '@/lib/svg/design-model'
+import type { Box, Point } from '@/lib/svg/geometry'
 
 /**
- * Position and Layout work on legend *groups*: the legends of one key that
- * are in the selection. Selecting a key selects all of its legends as one
- * group, so a two-legend key like "!/1" moves, aligns and resizes as a unit.
+ * Position and Layout work on *artwork groups*: the legends and icons of one
+ * key that are in the selection. Selecting a key selects all of its artwork
+ * as one group, so a two-legend key like "!/1" moves, aligns and resizes as a
+ * unit, and an icon key like Caps Lock works the same way.
  *
  * All values are in SVG units, in the key's frame (0,0 is the key's top-left
- * corner), measured on the glyph outlines and ignoring rotation and flips.
+ * corner), measured on the glyph outlines and icon shapes, ignoring rotation
+ * and flips.
  */
 
 /**
@@ -24,38 +27,45 @@ export const ALIGN_INSET = { x: 13, y: 8 } as const
 
 export type AlignMode = 'left' | 'hcenter' | 'right' | 'top' | 'vcenter' | 'bottom'
 
-export interface LegendGroup {
+export interface ArtworkGroup {
   key: DesignKey
   legends: DesignLegend[]
+  icons: DesignIcon[]
 }
 
-/** Group selected legends by the key they sit on. Legends without a key are left out. */
-export function groupLegends(model: DesignModel, legends: DesignLegend[]): LegendGroup[] {
-  const groups = new Map<string, LegendGroup>()
-  for (const legend of legends) {
-    const key = legend.keyId ? model.keyById.get(legend.keyId) : undefined
-    if (!key) continue
-    const group = groups.get(key.id) ?? { key, legends: [] }
-    group.legends.push(legend)
-    groups.set(key.id, group)
+/** Group selected legends and icons by the key they sit on. Artwork without a key is left out. */
+export function groupArtwork(model: DesignModel, legends: DesignLegend[], icons: DesignIcon[]): ArtworkGroup[] {
+  const groups = new Map<string, ArtworkGroup>()
+  const groupOf = (keyId: string | null): ArtworkGroup | undefined => {
+    const key = keyId ? model.keyById.get(keyId) : undefined
+    if (!key) return undefined
+    let group = groups.get(key.id)
+    if (!group) { group = { key, legends: [], icons: [] }; groups.set(key.id, group) }
+    return group
   }
+  for (const legend of legends) groupOf(legend.keyId)?.legends.push(legend)
+  for (const icon of icons) groupOf(icon.keyId)?.icons.push(icon)
   return [...groups.values()]
 }
 
 export type FontLookup = (family: string, weight: number, style: FontStyle) => Font | undefined
 
-interface Measured {
-  legend: DesignLegend
+interface Member {
+  id: string
+  kind: 'legend' | 'icon'
+  /** The point the element scales from, in root coordinates, before its offset. */
+  origin: Point
   override: ElementStyleOverride | undefined
-  size: number
-  /** Glyph box in root coordinates, before rotation and flips. */
+  /** Legends: the font size the outline was measured at. */
+  size: number | null
+  /** Box in root coordinates, including offset and scale, before rotation and flips. */
   box: Box | null
 }
 
 export interface GroupMetrics {
-  group: LegendGroup
-  members: Measured[]
-  /** Union of the members' boxes in root coordinates; null if nothing is drawn. */
+  group: ArtworkGroup
+  members: Member[]
+  /** Union of the members' boxes in root coordinates. */
   box: Box
 }
 
@@ -63,12 +73,15 @@ export type MeasureResult =
   | { ok: true; groups: GroupMetrics[] }
   | { ok: false; reason: 'loading' | 'empty' }
 
-/** Measure every group, or say why it cannot be done yet. */
-export function measureGroups(groups: LegendGroup[], overrides: ElementOverrides, theme: SVGTheme, fontOf: FontLookup): MeasureResult {
+function placedBox(origin: Point, override: ElementStyleOverride | undefined, local: Box): Box {
+  return { x: origin.x + (override?.dx ?? 0) + local.x, y: origin.y + (override?.dy ?? 0) + local.y, w: local.w, h: local.h }
+}
+
+/** Measure every group, or say why it cannot be done yet (a legend's font is still loading). */
+export function measureGroups(groups: ArtworkGroup[], overrides: ElementOverrides, theme: SVGTheme, fontOf: FontLookup): MeasureResult {
   const result: GroupMetrics[] = []
   for (const group of groups) {
-    const members: Measured[] = []
-    let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity
+    const members: Member[] = []
     for (const legend of group.legends) {
       const override = overrides[legend.id]
       const spec = legendFontSpec(legend, override, theme)
@@ -76,17 +89,19 @@ export function measureGroups(groups: LegendGroup[], overrides: ElementOverrides
       const font = fontOf(spec.family, spec.weight, spec.style)
       if (!font) return { ok: false, reason: 'loading' }
       const local = legendLocalBox(font, legend, override, spec.size)
-      const box = local && {
-        x: legend.origin.x + (override?.dx ?? 0) + local.x,
-        y: legend.origin.y + (override?.dy ?? 0) + local.y,
-        w: local.w,
-        h: local.h,
-      }
-      members.push({ legend, override, size: spec.size, box })
-      if (box) {
-        x1 = Math.min(x1, box.x); y1 = Math.min(y1, box.y)
-        x2 = Math.max(x2, box.x + box.w); y2 = Math.max(y2, box.y + box.h)
-      }
+      members.push({ id: legend.id, kind: 'legend', origin: legend.origin, override, size: spec.size, box: local && placedBox(legend.origin, override, local) })
+    }
+    for (const icon of group.icons) {
+      const override = overrides[icon.id]
+      const origin = iconOrigin(icon)
+      const local = { x: 0, y: 0, w: icon.box.w * (override?.scaleX ?? 1), h: icon.box.h * (override?.scaleY ?? 1) }
+      members.push({ id: icon.id, kind: 'icon', origin, override, size: null, box: placedBox(origin, override, local) })
+    }
+    let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity
+    for (const { box } of members) {
+      if (!box) continue
+      x1 = Math.min(x1, box.x); y1 = Math.min(y1, box.y)
+      x2 = Math.max(x2, box.x + box.w); y2 = Math.max(y2, box.y + box.h)
     }
     if (x1 === Infinity) continue
     result.push({ group, members, box: { x: x1, y: y1, w: x2 - x1, h: y2 - y1 } })
@@ -100,11 +115,11 @@ const r2 = (n: number): number => Math.round(n * 100) / 100
 export type OverridePatches = Map<string, ElementStyleOverride>
 
 function shift(patches: OverridePatches, m: GroupMetrics, ddx: number, ddy: number): void {
-  for (const { legend, override } of m.members) {
+  for (const { id, override } of m.members) {
     const patch: ElementStyleOverride = {}
     if (ddx !== 0) patch.dx = r3((override?.dx ?? 0) + ddx)
     if (ddy !== 0) patch.dy = r3((override?.dy ?? 0) + ddy)
-    patches.set(legend.id, patch)
+    patches.set(id, patch)
   }
 }
 
@@ -117,8 +132,7 @@ export function groupPosition(m: GroupMetrics): { x: number; y: number } {
 export function moveGroups(groups: GroupMetrics[], axis: 'x' | 'y', value: number): OverridePatches {
   const patches: OverridePatches = new Map()
   for (const m of groups) {
-    const current = groupPosition(m)[axis]
-    const delta = value - current
+    const delta = value - groupPosition(m)[axis]
     shift(patches, m, axis === 'x' ? delta : 0, axis === 'y' ? delta : 0)
   }
   return patches
@@ -144,8 +158,9 @@ export function alignGroups(groups: GroupMetrics[], mode: AlignMode): OverridePa
 
 /**
  * Resize each group to `value` on one dimension, keeping its top-left corner.
- * With proportions constrained the font size scales (both dimensions follow);
- * otherwise the legends are stretched on that axis only.
+ * Proportions constrained: legends scale their font size and icons scale
+ * evenly, so both dimensions follow. Otherwise everything is stretched on
+ * that axis only.
  */
 export function resizeGroups(groups: GroupMetrics[], dimension: 'w' | 'h', value: number, constrain: boolean): OverridePatches {
   const patches: OverridePatches = new Map()
@@ -156,18 +171,21 @@ export function resizeGroups(groups: GroupMetrics[], dimension: 'w' | 'h', value
     const f = value / current
     const fx = constrain || dimension === 'w' ? f : 1
     const fy = constrain || dimension === 'h' ? f : 1
-    for (const { legend, override, size } of m.members) {
-      // Keep each legend's place relative to the group's top-left corner, scaled.
-      const ox = legend.origin.x + (override?.dx ?? 0) - m.box.x
-      const oy = legend.origin.y + (override?.dy ?? 0) - m.box.y
+    for (const { id, kind, origin, override, size } of m.members) {
+      // Keep each element's place relative to the group's top-left corner, scaled.
+      const ox = origin.x + (override?.dx ?? 0) - m.box.x
+      const oy = origin.y + (override?.dy ?? 0) - m.box.y
       const patch: ElementStyleOverride = {
-        dx: r3(m.box.x + ox * fx - legend.origin.x),
-        dy: r3(m.box.y + oy * fy - legend.origin.y),
+        dx: r3(m.box.x + ox * fx - origin.x),
+        dy: r3(m.box.y + oy * fy - origin.y),
       }
-      if (constrain) patch.fontSize = r2(size * f)
-      else if (dimension === 'w') patch.scaleX = r3((override?.scaleX ?? 1) * f)
-      else patch.scaleY = r3((override?.scaleY ?? 1) * f)
-      patches.set(legend.id, patch)
+      if (constrain && kind === 'legend' && size !== null) {
+        patch.fontSize = r2(size * f)
+      } else {
+        if (fx !== 1) patch.scaleX = r3((override?.scaleX ?? 1) * fx)
+        if (fy !== 1) patch.scaleY = r3((override?.scaleY ?? 1) * fy)
+      }
+      patches.set(id, patch)
     }
   }
   return patches

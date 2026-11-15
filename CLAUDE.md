@@ -48,10 +48,10 @@ pnpm audit:svg
 - Keep editor state in the store; change `theme` and `overrides` only through store actions, so every edit is undoable.
 - Templates are derived views: never store legend or style data per template, and match design keys to slots only through `src/lib/slot-map.json`.
 - Render from the parsed SVG tree with memoised per-key components; do not re-inject SVG strings.
-- Export must keep the template file byte for byte apart from the documented changes; the golden-master test in `src/lib/export/export-template.test.ts` enforces it.
+- Template slots are painted from the design key colours (never the template files' own colours). Export must keep the template file byte for byte apart from the documented changes (slot paint, sample legend removed, Legends group); the golden-master test in `src/lib/export/export-template.test.ts` enforces it.
 - Tests never touch the network: `src/test/setup.ts` disables font fetching and installs generated fixture fonts.
 - Use the shared types in `src/app/types.ts` instead of duplicating shapes.
-- Treat derived element ids (`svg-text-N`, `key-rRcCC`, `<sheet>:bBcC`) and row ordering as part of the interaction model; parsing changes must keep them stable.
+- Treat derived element ids (`svg-text-N`, `key-rRcCC`, `key-rRcCC-iconN`, `<sheet>:bBcC`) and row ordering as part of the interaction model; parsing changes must keep them stable.
 - Namespace CSS classes for every inline SVG.
 - Prefer existing UI primitives in `src/components/ui/` and existing Tailwind/shadcn styling patterns before adding new primitives.
 - Keep TypeScript strictness intact and avoid unnecessary type assertions.

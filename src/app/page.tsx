@@ -14,7 +14,7 @@ import { editorStore, useEditorStore } from "@/store/editor-store";
 
 /** Design element ids a design-page layer stands for: itself, or the keys of a row group. */
 function designIdsOfLayer(design: DesignModel, layerId: string): string[] {
-  if (design.keyById.has(layerId) || design.legendById.has(layerId)) return [layerId];
+  if (design.keyById.has(layerId) || design.legendById.has(layerId) || design.iconById.has(layerId)) return [layerId];
   return design.keys.filter(key => key.rowGroup.id === layerId).map(key => key.id);
 }
 

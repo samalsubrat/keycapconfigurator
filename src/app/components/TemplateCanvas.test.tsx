@@ -170,6 +170,54 @@ describe('TemplateCanvas', () => {
   })
 })
 
+describe('TemplateCanvas slot colours', () => {
+  const colourOf = (canvas: HTMLElement, slotId: string) =>
+    canvas.querySelector(`[data-slot-rect="${slotId}"]`)?.getAttribute('data-slot-colour')
+  const paintOf = (canvas: HTMLElement, slotId: string) => {
+    const rect = canvas.querySelector(`[data-slot-rect="${slotId}"] rect`)
+    if (!(rect instanceof SVGElement)) throw new Error(`no rect for ${slotId}`)
+    return { fill: rect.style.fill, stroke: rect.style.stroke }
+  }
+
+  it('starts clean: every used slot takes the default design colour, spare slots are unpainted', () => {
+    render(<TemplateCanvas design={design} template={r12} />)
+    const canvas = screen.getByTestId('template-canvas-R1-R2')
+    const used = new Set(placeOnTemplate(design, r12, slotMap).map(p => p.slot.id))
+    for (const slot of r12.slots) {
+      expect(colourOf(canvas, slot.id), slot.id).toBe(used.has(slot.id) ? '#ffffff' : 'none')
+    }
+    // The file's own slot colours are overridden on every rect.
+    expect(paintOf(canvas, slotOf(KEY_A))).toEqual({ fill: 'rgb(255, 255, 255)', stroke: 'rgb(255, 255, 255)' })
+    expect(paintOf(canvas, 'R1-R2:b6c2')).toEqual({ fill: 'none', stroke: 'none' })
+    expect(Array.from(canvas.querySelectorAll('[data-spare-slot]')).map(r => r.getAttribute('data-spare-slot'))).toEqual(['R1-R2:b6c2', 'R1-R2:b6c3'])
+  })
+
+  it('follows key colour edits and theme colours live, and their undo', () => {
+    render(<TemplateCanvas design={design} template={r12} />)
+    const canvas = screen.getByTestId('template-canvas-R1-R2')
+    act(() => state().setOverride([KEY_A], { fill: '#123456' }))
+    expect(colourOf(canvas, slotOf(KEY_A))).toBe('#123456')
+    act(() => state().setTheme({ alphaColor: '#abcdef' }))
+    // F (key-r4c05) is an alpha key without its own colour.
+    expect(colourOf(canvas, slotOf('key-r4c05'))).toBe('#abcdef')
+    expect(colourOf(canvas, slotOf(KEY_A))).toBe('#123456')
+    act(() => state().undo())
+    act(() => state().undo())
+    expect(colourOf(canvas, slotOf(KEY_A))).toBe('#ffffff')
+  })
+
+  it('carries icon edits into the slot', () => {
+    render(<TemplateCanvas design={design} template={r12} />)
+    const icon = design.keyById.get('key-r4c01')?.icons[0]
+    if (!icon) throw new Error('no Caps Lock icon')
+    act(() => state().setOverride([icon.id], { fill: '#00aa00', dx: 3 }))
+    const g = screen.getByTestId('template-canvas-R1-R2').querySelector(`[data-slot-id="${slotOf('key-r4c01')}"] [data-icon-id="${icon.id}"]`)
+    expect(g?.getAttribute('transform')).toBe('translate(3 0)')
+    const shape = g?.querySelector('path, rect')
+    expect(shape).toHaveProperty('style.fill', 'rgb(0, 170, 0)')
+  })
+})
+
 describe('template layers', () => {
   it('lists slots, registration marks and base art of the sheet', () => {
     const layers = buildTemplateLayers(r12)

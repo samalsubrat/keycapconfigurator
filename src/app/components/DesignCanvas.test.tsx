@@ -100,6 +100,24 @@ describe('DesignCanvas rendering', () => {
     expect(state().history.past).toHaveLength(0)
   })
 
+  it('draws icons with their own id, and applies colour, size and position overrides', () => {
+    const { svg } = setup()
+    const icon = model.keyById.get(KEY_CAPS)?.icons[0]
+    if (!icon) throw new Error('no Caps Lock icon')
+    const g = () => svg.querySelector(`[data-icon-id="${icon.id}"]`)
+    expect(icon.id).toBe('key-r4c01-icon1')
+    expect(svg.querySelectorAll('[data-icon-id]')).toHaveLength(13)
+    expect(g()?.getAttribute('transform')).toBeNull()
+
+    act(() => state().setOverride([icon.id], { fill: '#00aa00', dx: 2, scaleX: 2, scaleY: 2, opacity: 50 }))
+    const o = { x: Math.round(icon.box.x * 1000) / 1000, y: Math.round(icon.box.y * 1000) / 1000 }
+    expect(g()?.getAttribute('transform')).toBe(`translate(2 0) translate(${o.x} ${o.y}) scale(2 2) translate(${-o.x} ${-o.y})`)
+    expect(g()).toHaveProperty('style.fillOpacity', '0.5')
+    for (const shape of Array.from(g()?.querySelectorAll('path, rect') ?? [])) {
+      expect(shape).toHaveProperty('style.fill', 'rgb(0, 170, 0)')
+    }
+  })
+
   it('hides the legends of a hidden layer', () => {
     const { legend, svg } = setup()
     act(() => state().setHiddenIds(['svg-text-26', KEY_A]))

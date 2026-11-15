@@ -334,12 +334,77 @@ describe('Fill and several elements', () => {
     expect(state().overrides['svg-text-26']).toEqual({ fontSize: 16 })
   })
 
-  it('enables the key colour but not the legend controls on a key without legends', () => {
+})
+
+describe('icons', () => {
+  const capsIcon = () => {
+    const icon = key(KEY_CAPS).icons[0]
+    if (!icon) throw new Error('fixture: Caps Lock has no icon')
+    return icon
+  }
+
+  it('enables position, layout, angle and colour for an icon key, but not typography', () => {
     selectIds(KEY_CAPS)
-    expect(field('X position').disabled).toBe(true)
-    expect(field('Width').disabled).toBe(true)
+    const icon = capsIcon()
+    expect(Number(field('X position').value)).toBeCloseTo(icon.box.x - key(KEY_CAPS).box.x, 2)
+    expect(Number(field('Y position').value)).toBeCloseTo(icon.box.y - key(KEY_CAPS).box.y, 2)
+    expect(Number(field('Width').value)).toBeCloseTo(icon.box.w, 2)
+    expect(Number(field('Height').value)).toBeCloseTo(icon.box.h, 2)
+    expect(field('Angle').disabled).toBe(false)
+    expect(button('Align left').disabled).toBe(false)
+    expect(screen.getByTestId('character-fill').firstElementChild?.className).not.toContain('pointer-events-none')
     expect(field('Font family').disabled).toBe(true)
+    expect(select('Font size').disabled).toBe(true)
     expect(button('Bold').disabled).toBe(true)
-    expect(screen.getByTestId('selected-key-color').lastElementChild?.className).not.toContain('pointer-events-none')
+  })
+
+  it('moves and aligns the icon', () => {
+    selectIds(KEY_CAPS)
+    const icon = capsIcon()
+    commit('X position', '20')
+    expect(state().overrides[icon.id]?.dx).toBeCloseTo(key(KEY_CAPS).box.x + 20 - icon.box.x, 2)
+    fireEvent.click(button('Align horizontal centres'))
+    expect(Number(field('X position').value) + Number(field('Width').value) / 2).toBeCloseTo(key(KEY_CAPS).box.w / 2, 1)
+  })
+
+  it('resizes the icon evenly with proportions locked, or on one axis when unlocked', () => {
+    selectIds(KEY_CAPS)
+    const icon = capsIcon()
+    const x = field('X position').value
+    commit('Width', String(icon.box.w * 2))
+    expect(state().overrides[icon.id]?.scaleX).toBeCloseTo(2, 2)
+    expect(state().overrides[icon.id]?.scaleY).toBeCloseTo(2, 2)
+    expect(Number(field('Height').value)).toBeCloseTo(icon.box.h * 2, 1)
+    expect(field('X position').value).toBe(x)
+
+    fireEvent.click(button('Constrain proportions'))
+    commit('Height', String(icon.box.h))
+    expect(state().overrides[icon.id]?.scaleX).toBeCloseTo(2, 2)
+    expect(state().overrides[icon.id]?.scaleY).toBeCloseTo(1, 2)
+  })
+
+  it('colours the icon, and shows its default black', () => {
+    selectIds(KEY_CAPS)
+    const hex = within(screen.getByTestId('character-fill')).getByLabelText<HTMLInputElement>('Hex colour')
+    expect(hex.value).toBe('000000')
+    fireEvent.change(hex, { target: { value: '00AA00' } })
+    expect(state().overrides[capsIcon().id]).toEqual({ fill: '#00aa00' })
+  })
+
+  it('rotates and flips the icon', () => {
+    selectIds(KEY_CAPS)
+    fireEvent.click(button('Rotate 90°'))
+    fireEvent.click(button('Flip horizontal'))
+    expect(state().overrides[capsIcon().id]).toEqual({ rotation: 90, flipX: true })
+  })
+
+  it('treats legends and icons alike in a mixed selection', () => {
+    selectIds(KEY_A, KEY_CAPS)
+    const hex = within(screen.getByTestId('character-fill')).getByLabelText('Hex colour')
+    fireEvent.change(hex, { target: { value: 'FF0000' } })
+    expect(state().overrides['svg-text-31']).toEqual({ fill: '#ff0000' })
+    expect(state().overrides[capsIcon().id]).toEqual({ fill: '#ff0000' })
+    fireEvent.click(button('Align left'))
+    expect(field('X position').value).toBe(String(ALIGN_INSET.x))
   })
 })

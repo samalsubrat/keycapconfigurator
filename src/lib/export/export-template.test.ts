@@ -7,7 +7,9 @@ import { placeOnTemplate } from '@/lib/svg/template-placement'
 import { SHEETS, type SheetId } from '@/lib/svg/template-model'
 import { descendants, findById, parseSvg, type SvgNode } from '@/lib/svg/tree'
 import { loadDesignModel, loadTemplateModel, readPublicFile } from '@/test/fixtures'
-import { ExportError, exportTemplateSvg, fontsNeeded, LEGENDS_GROUP_ID, removeGroup, type ExportInput } from './export-template'
+import {
+  ExportError, exportTemplateSvg, fontsNeeded, LEGENDS_GROUP_ID, paintGroupChildren, removeGroup, type ExportInput,
+} from './export-template'
 
 const design = loadDesignModel()
 
@@ -42,20 +44,54 @@ function original(sheet: SheetId): SvgNode {
   return { ...root, children: root.children.filter(c => !sample || c.attrs.id !== sample) }
 }
 
+/** A copy of a tree without the style attributes export adds to slot rects. */
+function withoutSlotPaint(root: SvgNode, sheet: SheetId): SvgNode {
+  const colors = SHEETS[sheet].colors
+  const strip = (node: SvgNode, inColors: boolean): SvgNode => {
+    const attrs = { ...node.attrs }
+    if (inColors) delete attrs.style
+    return { ...node, attrs, children: node.children.map(c => strip(c, node.attrs.id === colors)) }
+  }
+  return strip(root, false)
+}
+
 describe.each(['R1-R2', 'R3-R4'] as const)('golden master: %s exported with no overrides', sheet => {
   // Built in the tests (not at collection time), after the fixture fonts are installed.
   const result = () => exported(sheet)
 
-  it('keeps every template element: same tags, ids, attributes, path data and text, in order', () => {
-    const { rest } = result()
+  it('keeps every template element: same tags, ids, attributes, path data and text, in order (slot paint aside)', () => {
+    const rest = withoutSlotPaint(result().rest, sheet)
     const before = original(sheet)
     expect(rest.attrs).toEqual(before.attrs)
     expect(rest.children).toEqual(before.children)
   })
 
+  it('adds paint only to slot rects: the design colour, or none for a spare slot', () => {
+    const template = loadTemplateModel(sheet)
+    const colors = findById(result().root, SHEETS[sheet].colors)
+    if (!colors) throw new Error('no colours group')
+    const keyBySlot = new Map(placeOnTemplate(design, template, slotMap).map(p => [p.slot.id, p.key]))
+    for (const slot of template.slots) {
+      const key = keyBySlot.get(slot.id)
+      // With the default design every key is white: the sheet starts clean of the file's old colours.
+      const paint = key ? '#ffffff' : 'none'
+      expect(colors.children[slot.docIndex].attrs.style, slot.id).toBe(`fill:${paint};stroke:${paint}`)
+    }
+    const others = colors.children.filter((_, i) => !template.slots.some(s => s.docIndex === i))
+    for (const other of others) expect(other.attrs.style).toBeUndefined()
+  })
+
   it('keeps every element id and bounding box', () => {
     const boxes = (node: SvgNode) => descendants(node).map(el => ({ tag: el.tag, id: el.attrs.id, box: elementBox(el) }))
     expect(boxes(result().rest)).toEqual(boxes(original(sheet)))
+  })
+
+  it('never shows the template file\'s own slot colours', () => {
+    const fills = new Set(loadTemplateModel(sheet).slots.map(s => s.fill))
+    const colors = findById(result().root, SHEETS[sheet].colors)
+    for (const rect of colors?.children.filter(c => c.tag === 'rect') ?? []) {
+      for (const fill of fills) expect(rect.attrs.style).not.toContain(fill)
+    }
   })
 
   it('keeps the registration marks exactly', () => {
@@ -64,9 +100,12 @@ describe.each(['R1-R2', 'R3-R4'] as const)('golden master: %s exported with no o
   })
 
   it('adds exactly one group, at the end, and changes the file text nowhere else', () => {
-    const source = readPublicFile(SHEETS[sheet].file)
+    const template = loadTemplateModel(sheet)
+    const keyBySlot = new Set(placeOnTemplate(design, template, slotMap).map(p => p.slot.id))
+    const paints = new Map(template.slots.map(s => [s.docIndex, keyBySlot.has(s.id) ? '#ffffff' : 'none']))
+    const painted = paintGroupChildren(readPublicFile(SHEETS[sheet].file), SHEETS[sheet].colors, paints, template.colorsGroup.children.length)
     const sample = SHEETS[sheet].sample
-    const base = sample ? removeGroup(source, sample) : source
+    const base = sample ? removeGroup(painted, sample) : painted
     const svg = exportTemplateSvg(input(sheet))
     const close = base.lastIndexOf('</svg>')
     expect(svg.startsWith(base.slice(0, close))).toBe(true)
@@ -118,15 +157,39 @@ describe('legends in the export', () => {
     const caps = legendsOf().children.find(g => g.attrs.id === 'key-r4c01')
     const key = design.keyById.get('key-r4c01')
     if (!caps || !key) throw new Error('Caps Lock missing')
-    expect(caps.children).toHaveLength(key.icons.length)
+    expect(caps.children.map(c => c.attrs.id)).toEqual(key.icons.map(i => i.id))
     for (const [i, icon] of key.icons.entries()) {
-      const out = caps.children[i]
+      const wrapper = caps.children[i]
+      expect(wrapper.attrs.transform).toBeUndefined()
+      const out = wrapper.children[0]
       expect(out.tag).toBe(icon.node.tag)
       expect(out.attrs.d).toBe(icon.node.attrs.d)
       expect(out.attrs.class).toBeUndefined()
+      expect(out.attrs.fill).toBeUndefined()
       // From FullPreview.svg's stylesheet: .cls-1 … .cls-7 { stroke-width: 0px }.
       expect(out.attrs['stroke-width']).toBe('0')
     }
+  })
+
+  it('exports an icon with its colour, opacity, offset and size', () => {
+    const icon = design.keyById.get('key-r4c01')?.icons[0]
+    if (!icon) throw new Error('no Caps Lock icon')
+    const legends = exported('R1-R2', { [icon.id]: { fill: '#00aa00', opacity: 50, dx: 4, scaleX: 2, scaleY: 2 } }).legends
+    const wrapper = descendants(legends).find(n => n.attrs.id === icon.id)
+    if (!wrapper) throw new Error('icon not exported')
+    expect(wrapper.attrs['fill-opacity']).toBe('0.5')
+    for (const shape of descendants(wrapper)) if (shape.tag !== 'g') expect(shape.attrs.fill).toBe('#00aa00')
+    const box = elementBox(wrapper)
+    expect(box?.w).toBeCloseTo(icon.box.w * 2, 3)
+    expect(box?.h).toBeCloseTo(icon.box.h * 2, 3)
+    expect(box?.x).toBeCloseTo(icon.box.x + 4, 3)
+    expect(box?.y).toBeCloseTo(icon.box.y, 3)
+  })
+
+  it('leaves out a hidden icon', () => {
+    const icon = design.keyById.get('key-r4c01')?.icons[0]
+    if (!icon) throw new Error('no Caps Lock icon')
+    expect(descendants(exported('R1-R2', {}, [icon.id]).legends).find(n => n.attrs.id === icon.id)).toBeUndefined()
   })
 
   it('writes the same inline styles for every icon shape that shared a class', () => {
@@ -193,6 +256,33 @@ describe('legend placement', () => {
     expect(legends.children.find(g => g.attrs.id === 'key-r4c02')).toBeUndefined()
     expect(descendants(legends).find(n => n.attrs.id === 'svg-text-32')).toBeUndefined()
     expect(descendants(legends).find(n => n.attrs.id === 'svg-text-33')).toBeDefined()
+  })
+})
+
+describe('slot colours', () => {
+  it('paints each slot with its design key colour: override, theme, or white by default', () => {
+    const theme = { ...defaultTheme, accentColor: '#d92830' }
+    const svg = exportTemplateSvg({ ...input('R1-R2', { 'key-r4c03': { fill: '#123456' } }), theme })
+    const colors = findById(parseSvg(svg), SHEETS['R1-R2'].colors)
+    const template = loadTemplateModel('R1-R2')
+    const styleOf = (keyId: string) => {
+      const slot = template.slotById.get(slotMap[keyId].slotId)
+      if (!slot) throw new Error(`no slot for ${keyId}`)
+      return colors?.children[slot.docIndex].attrs.style
+    }
+    expect(styleOf('key-r4c03')).toBe('fill:#123456;stroke:#123456')      // S: its own colour
+    expect(styleOf('key-r4c02')).toBe('fill:#d92830;stroke:#d92830')      // A: an accent key, follows the theme
+    expect(styleOf('key-r4c05')).toBe('fill:#ffffff;stroke:#ffffff')      // F: an alpha key, theme default white
+  })
+
+  it('refuses a colours group whose structure does not match the model', () => {
+    const paints = new Map([[0, '#ffffff']])
+    expect(() => paintGroupChildren('<svg><g id="C"><rect/><rect/></g></svg>', 'C', paints, 3)).toThrow('2 children in the file, 3 in the model')
+    expect(() => paintGroupChildren('<svg><g id="C"><g><rect/></g></g></svg>', 'C', paints, 1)).toThrow('has content')
+    expect(() => paintGroupChildren('<svg><g id="C"><rect style="x"/></g></svg>', 'C', paints, 1)).toThrow('already has a style')
+    expect(() => paintGroupChildren('<svg><g id="C"><rect/></g></svg>', 'C', new Map([[0, 'red;x:y']]), 1)).toThrow('invalid colour')
+    expect(paintGroupChildren('<svg><g id="C"><rect a="1"/><path/></g></svg>', 'C', paints, 2))
+      .toBe('<svg><g id="C"><rect a="1" style="fill:#ffffff;stroke:#ffffff"/><path/></g></svg>')
   })
 })
 
