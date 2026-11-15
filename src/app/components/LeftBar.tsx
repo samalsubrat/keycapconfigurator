@@ -12,7 +12,9 @@ import {
     ComboboxList,
 } from "@/components/ui/combobox"
 import { type LayerNode, type PageId } from '../types';
+import type { DesignModel } from '@/lib/svg/design-model';
 import { selectCanRedo, selectCanUndo, useEditorStore } from '@/store/editor-store';
+import DesignFileControls from './DesignFileControls';
 
 // ─── Helpers ────────────────────────────────────────────────────────────
 
@@ -135,6 +137,7 @@ const LayerRow: React.FC<LayerRowProps> = ({
     return (
         <>
             <div
+                data-layer-selected={isSelected || undefined}
                 className={`flex items-center text-sm h-7 cursor-default select-none rounded-sm ${bgClass} ${isHidden ? 'opacity-40' : ''}`}
                 style={{ paddingLeft }}
                 onMouseEnter={() => onSetHovered(node.id)}
@@ -230,9 +233,11 @@ interface LeftBarProps {
     layerSelection: string[];
     /** The user picked these layers; the page decides what that selects. */
     onLayerSelect: (ids: string[]) => void;
+    /** The parsed design artwork, once loaded; needed to open design files. */
+    design?: DesignModel | null;
 }
 
-const LeftBar = ({ layers: pageLayers, layerSelection, onLayerSelect }: LeftBarProps) => {
+const LeftBar = ({ layers: pageLayers, layerSelection, onLayerSelect, design = null }: LeftBarProps) => {
     const activePage = useEditorStore(s => s.activePage);
     const setActivePage = useEditorStore(s => s.setActivePage);
     const hiddenList = useEditorStore(s => s.hiddenIds);
@@ -244,7 +249,8 @@ const LeftBar = ({ layers: pageLayers, layerSelection, onLayerSelect }: LeftBarP
     const showKeycapUnits = useEditorStore(s => s.showKeycapUnits);
     const setShowKeycapUnits = useEditorStore(s => s.setShowKeycapUnits);
 
-    const [projectName, setProjectName] = useState('Keycap Configurator');
+    const projectName = useEditorStore(s => s.designName);
+    const setProjectName = useEditorStore(s => s.setDesignName);
     const projectNameRef = useRef<HTMLInputElement>(null);
     const frameworks = ["Cherry", "OEM", "DSA", "XDA", "MDA"]
     const language = ["English", "Hindi", "German", "Japanese", "Chinese"]
@@ -288,6 +294,14 @@ const LeftBar = ({ layers: pageLayers, layerSelection, onLayerSelect }: LeftBarP
         const missing = getAncestorIds(layers, selectedIds).filter(id => !expandedIds.has(id));
         if (missing.length > 0) setExpandedIds(new Set([...expandedIds, ...missing]));
     }
+
+    // Keep the first selected layer in view inside the scrolling list (for
+    // example after picking a key on the canvas expanded its group).
+    const layersScrollRef = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        const row = layersScrollRef.current?.querySelector('[data-layer-selected]');
+        if (row instanceof HTMLElement && typeof row.scrollIntoView === 'function') row.scrollIntoView({ block: 'nearest' });
+    }, [selectionKey, activePage]);
 
     const toggleExpand = useCallback((id: string) => {
         setExpandedIds(prev => {
@@ -357,9 +371,9 @@ const LeftBar = ({ layers: pageLayers, layerSelection, onLayerSelect }: LeftBarP
 
     return (
         <>
-            <div className='bg-white w-64 border-r border-gray-300 h-lvh rounded-lg shadow-lg'>
+            <div className='bg-white w-64 border-r border-gray-300 h-lvh rounded-lg shadow-lg flex flex-col overflow-hidden'>
                 {/* header  */}
-                <div className='border-b border-gray-300  p-3'>
+                <div className='border-b border-gray-300  p-3 shrink-0'>
                     <div className='flex justify-between items-center pl-2 mb-2'>
                         Logo
                         <div className='flex gap-1 items-center justify-center'>
@@ -371,24 +385,31 @@ const LeftBar = ({ layers: pageLayers, layerSelection, onLayerSelect }: LeftBarP
                             </button>
                         </div>
                     </div>
-                    <div className='relative'>
+                    <div className='relative mb-2'>
                         <Input
                             ref={projectNameRef}
                             placeholder="Enter name"
+                            aria-label='Design name'
+                            maxLength={200}
                             value={projectName}
                             onChange={(e) => setProjectName(e.target.value)}
                             className='pr-8 border-transparent shadow-none focus-visible:border-ring'
                         />
-                        <Pencil
-                            className='size-4 text-gray-500 hover:text-black cursor-pointer absolute right-2 top-1/2 -translate-y-1/2'
+                        <button
+                            type='button'
+                            aria-label='Rename design'
+                            className='text-gray-500 hover:text-black cursor-pointer absolute right-2 top-1/2 -translate-y-1/2'
                             onClick={() => projectNameRef.current?.focus()}
-                        />
+                        >
+                            <Pencil className='size-4' />
+                        </button>
                     </div>
+                    <DesignFileControls design={design} />
                     {/* <h1 className='font-semibold px-2 py-1 bg-gray-200/60 rounded-sm flex justify-between items-center'>Ratna<Pencil className='size-5 text-gray-600'/></h1> */}
                 </div>
 
                 {/* selections */}
-                <div className='border-b border-gray-300  p-3 grid grid-cols-2 gap-1'>
+                <div className='border-b border-gray-300  p-3 grid grid-cols-2 gap-1 shrink-0'>
                     <Combobox items={language} defaultValue="English">
                         <div className='relative' >
                             <span className='absolute top-1 left-3 text-xs text-muted-foreground z-10'>Language</span>
@@ -460,9 +481,26 @@ const LeftBar = ({ layers: pageLayers, layerSelection, onLayerSelect }: LeftBarP
 
                 </div>
 
-                {/* layers  */}
+                {/* Pages  */}
+                <div className='p-3 space-y-2 shrink-0'>
+                    <h1 className='text-black font-semibold text-sm'>Pages</h1>
+                    {PAGES.map(page => (
+                        <button
+                            key={page.id}
+                            type='button'
+                            aria-current={activePage === page.id ? 'page' : undefined}
+                            className={`block w-full text-left -ml-1 pl-2 py-1 text-sm rounded-sm cursor-pointer ${activePage === page.id ? 'bg-gray-200 font-medium' : 'text-gray-700 hover:bg-gray-100'}`}
+                            onClick={() => setActivePage(page.id)}
+                        >
+                            {page.name}
+                        </button>
+                    ))}
+                </div>
+
+
+                {/* layers: take the remaining height and scroll, so Pages stays visible  */}
                 <div
-                    className='border-b border-gray-300  p-3 space-y-2'
+                    className='border-b border-gray-300 pt-3 pl-3 flex flex-col gap-2 flex-1 min-h-0'
                     onMouseDown={(e) => {
                         // Only clear if clicking directly on the container, not on a layer row
                         if (e.target === e.currentTarget) {
@@ -471,8 +509,16 @@ const LeftBar = ({ layers: pageLayers, layerSelection, onLayerSelect }: LeftBarP
                     }}
                     data-layers-container
                 >
-                    <h1 className='text-black font-semibold text-sm'>Layers</h1>
-                    <div className='space-y-0.5'>
+                    <h1 className='text-black font-semibold text-sm shrink-0'>Layers</h1>
+                    <div
+                        ref={layersScrollRef}
+                        className='space-y-0.5 flex-1 min-h-0 overflow-y-auto pr-3 pb-3'
+                        data-layers-scroll
+                        onMouseDown={(e) => {
+                            // Empty space below the rows clears the selection too.
+                            if (e.target === e.currentTarget) clearSelection();
+                        }}
+                    >
                         {layers.map(node => (
                             <LayerRow
                                 key={node.id}
@@ -495,21 +541,6 @@ const LeftBar = ({ layers: pageLayers, layerSelection, onLayerSelect }: LeftBarP
                     </div>
                 </div>
 
-                {/* Pages  */}
-                <div className='p-3 space-y-2'>
-                    <h1 className='text-black font-semibold text-sm'>Pages</h1>
-                    {PAGES.map(page => (
-                        <div
-                            key={page.id}
-                            role='button'
-                            aria-current={activePage === page.id ? 'page' : undefined}
-                            className={`-ml-1 pl-2 py-1 text-sm rounded-sm cursor-pointer ${activePage === page.id ? 'bg-gray-200 font-medium' : 'text-gray-700 hover:bg-gray-100'}`}
-                            onClick={() => setActivePage(page.id)}
-                        >
-                            {page.name}
-                        </div>
-                    ))}
-                </div>
             </div>
         </>
     )

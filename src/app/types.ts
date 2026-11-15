@@ -13,8 +13,10 @@ export interface LayerNode {
 /**
  * Per-element overrides, keyed by design element id.
  *
- * Legend ids (`svg-text-N`) use every field. Key ids (`key-rNcNN`) use `fill`
- * only, as the keycap colour.
+ * Legend ids (`svg-text-N`) use every field except `icon`. Key ids
+ * (`key-rNcNN`) use `fill` only, as the keycap colour. Icon ids
+ * (`key-rNcNN-iconN`) use `icon` and the position, size, rotation, flip, fill
+ * and opacity fields.
  */
 export interface ElementStyleOverride {
     fill?: string;          // fill colour (#rrggbb)
@@ -31,6 +33,7 @@ export interface ElementStyleOverride {
     flipY?: boolean;        // mirrored top-bottom about the centre of the legend's key
     scaleX?: number;        // horizontal stretch about the text origin (Layout W, proportions unlocked)
     scaleY?: number;        // vertical stretch about the text origin (Layout H, proportions unlocked)
+    icon?: string;          // icons only: a lucide icon name replacing the file's artwork (src/lib/icons/lucide.ts)
 }
 
 /** Element id → individual overrides */

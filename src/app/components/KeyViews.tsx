@@ -3,7 +3,9 @@
 import React, { memo } from 'react'
 import { namespaceClass } from '@/lib/svg/css'
 import { DESIGN_PREFIX, type DesignIcon, type DesignKey, type DesignLegend } from '@/lib/svg/design-model'
-import { iconTransform } from '@/lib/selection'
+import { useIcon } from '@/lib/icons/lucide'
+import { iconBox, iconFill, iconTransform, lucidePlacement } from '@/lib/selection'
+import { LUCIDE_PRESENTATION, LucideShapes } from './LucideShapes'
 import { useEditorStore } from '@/store/editor-store'
 import LegendView from './LegendView'
 import SvgNodeView from './SvgNodeView'
@@ -33,23 +35,44 @@ interface IconViewProps {
   showSelection: boolean
 }
 
-/** One icon, drawn from the parsed tree plus its overrides (position, size, colour). */
+/**
+ * One icon, drawn from the parsed tree plus its overrides (position, size,
+ * colour), or replaced by a lucide icon when its override names one.
+ */
 export const IconView = memo(function IconView({ icon, keyModel, showSelection }: IconViewProps) {
   const override = useEditorStore(s => s.overrides[icon.id])
   const hidden = useEditorStore(s => s.hiddenIds.includes(icon.id))
   const selected = useEditorStore(s => showSelection && s.selection.includes(icon.id))
+  const replacement = useIcon(override?.icon)
   const transform = iconTransform(icon, keyModel, override)
-  const { x, y, w, h } = icon.box
+  const box = iconBox(icon, override)
+  const { x, y, w, h } = box
+  const opacity = override?.opacity !== undefined ? override.opacity / 100 : undefined
+  // A replacement that failed to load falls back to the file's artwork (the panel shows the error).
+  const lucide = replacement !== undefined && replacement.status !== 'error'
   return (
     <g
       data-icon-id={icon.id}
       transform={transform || undefined}
       style={{
         display: hidden ? 'none' : undefined,
-        fillOpacity: override?.opacity !== undefined ? override.opacity / 100 : undefined,
+        fillOpacity: lucide ? undefined : opacity,
+        opacity: lucide ? opacity : undefined,
       }}
     >
-      <SvgNodeView node={icon.node} prefix={DESIGN_PREFIX} paint={override?.fill !== undefined ? { fill: override.fill } : undefined} />
+      {!lucide && (
+        <SvgNodeView node={icon.node} prefix={DESIGN_PREFIX} paint={override?.fill !== undefined ? { fill: override.fill } : undefined} />
+      )}
+      {replacement?.status === 'ready' && (
+        <g
+          data-lucide-icon={override?.icon}
+          transform={lucidePlacement(box)}
+          style={{ color: iconFill(icon, override) }}
+          {...LUCIDE_PRESENTATION}
+        >
+          <LucideShapes node={replacement.node} />
+        </g>
+      )}
       {selected && (
         <rect
           data-outline-for={icon.id}

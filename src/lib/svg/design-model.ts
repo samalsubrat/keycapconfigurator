@@ -53,6 +53,15 @@ export interface LegendSpan {
   y: number
   /** Letter spacing in em, from the span's class or else the text's. */
   letterSpacing: number
+  /**
+   * The span continues the previous span's line (same y). The file splits
+   * kerned words this way ("Sc" "r" "oll") with each piece at an absolute x
+   * measured for the file's own font and size; drawn at those x values in
+   * any other font, weight, style or size, the pieces gap or overlap. So such
+   * a span is drawn from where the previous one ends, keeping its own letter
+   * spacing (the file's kerning tweak), on screen and in the export alike.
+   */
+  flows: boolean
 }
 
 export interface DesignIcon {
@@ -194,16 +203,18 @@ export function buildDesignModel(root: SvgNode): DesignModel {
     const textSpacing = letterSpacingEm(styleOf(styles, node, 'letter-spacing'), fontSize)
     const tspans = node.children.filter(child => child.tag === 'tspan')
     const spans: LegendSpan[] = tspans.length > 0
-      ? tspans.map(span => {
+      ? tspans.map((span, i) => {
         const own = span.attrs.class !== undefined ? styleOf(styles, span, 'letter-spacing') : undefined
+        const spanY = Number(span.attrs.y ?? 0)
         return {
           text: span.text,
           x: Number(span.attrs.x ?? 0),
-          y: Number(span.attrs.y ?? 0),
+          y: spanY,
           letterSpacing: own !== undefined ? letterSpacingEm(own, fontSize) : textSpacing,
+          flows: i > 0 && Number(tspans[i - 1].attrs.y ?? 0) === spanY,
         }
       })
-      : [{ text: node.text.trim(), x: 0, y: 0, letterSpacing: textSpacing }]
+      : [{ text: node.text.trim(), x: 0, y: 0, letterSpacing: textSpacing, flows: false }]
     const id = `svg-text-${index}`
     const key = keyAt(x, y)
     if (key) key.legendIds.push(id)

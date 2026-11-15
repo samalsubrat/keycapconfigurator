@@ -163,3 +163,45 @@ describe('editor store selection', () => {
     expect(get().history.past).toHaveLength(0)
   })
 })
+
+describe('editor store design documents', () => {
+  const opened = {
+    name: 'Ocean',
+    theme: { ...defaultTheme, accentColor: '#1188aa' },
+    overrides: { 'svg-text-31': { text: 'Ä' } },
+  }
+
+  it('opens a design as one undo step, keeping the name across undo', () => {
+    const store = createEditorStore()
+    store.getState().setOverride(['svg-text-87'], { fill: '#ff0000' })
+    store.getState().importDesign(opened)
+    let state = store.getState()
+    expect(state.designName).toBe('Ocean')
+    expect(state.theme.accentColor).toBe('#1188aa')
+    expect(state.overrides).toEqual(opened.overrides)
+    expect(state.history.past).toHaveLength(2)
+
+    state.undo()
+    state = store.getState()
+    expect(state.overrides).toEqual({ 'svg-text-87': { fill: '#ff0000' } })
+    expect(state.theme).toEqual(defaultTheme)
+    // Renaming is never an undo step, so the name stays.
+    expect(state.designName).toBe('Ocean')
+  })
+
+  it('restores a design with a fresh history', () => {
+    const store = createEditorStore()
+    store.getState().setOverride(['svg-text-87'], { fill: '#ff0000' })
+    store.getState().restoreDesign(opened)
+    const state = store.getState()
+    expect(state.overrides).toEqual(opened.overrides)
+    expect(state.history).toEqual({ past: [], future: [] })
+  })
+
+  it('keeps the name and notices out of history', () => {
+    const store = createEditorStore()
+    store.getState().setDesignName('Board')
+    store.getState().setNotice({ kind: 'info', text: 'hi' })
+    expect(store.getState().history.past).toHaveLength(0)
+  })
+})

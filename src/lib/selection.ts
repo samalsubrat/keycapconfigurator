@@ -1,6 +1,6 @@
 import type { ElementOverrides, ElementStyleOverride, SVGTheme } from '@/app/types'
 import type { DesignIcon, DesignKey, DesignLegend, DesignModel } from './svg/design-model'
-import { centreOf, type Point } from './svg/geometry'
+import { centreOf, type Box, type Point } from './svg/geometry'
 
 export interface ResolvedSelection {
   /** Keys the selection touches: selected keys plus the keys of selected legends and icons. */
@@ -142,9 +142,35 @@ export function legendTransform(legend: DesignLegend, key: DesignKey | undefined
     .join(' ')
 }
 
+/**
+ * Lucide icons are drawn on a 24-unit grid whose live area is the inner 20
+ * units (a 2-unit margin). A replacement icon's live area is a square
+ * centred on the original artwork, as wide as the original's longer side, so
+ * a new icon lands where the old one was at a comparable size.
+ */
+export const LUCIDE_GRID = 24
+export const LUCIDE_MARGIN = 2
+const LUCIDE_LIVE = LUCIDE_GRID - 2 * LUCIDE_MARGIN
+
+/** The box an icon occupies before its overrides: the file's artwork, or its replacement's live area. */
+export function iconBox(icon: DesignIcon, override: ElementStyleOverride | undefined): Box {
+  if (!override?.icon) return icon.box
+  const side = Math.max(icon.box.w, icon.box.h)
+  const c = centreOf(icon.box)
+  return { x: c.x - side / 2, y: c.y - side / 2, w: side, h: side }
+}
+
+/** Places a lucide icon's live area on `box` (before the icon's overrides). */
+export function lucidePlacement(box: Box): string {
+  // The scale multiplies grid units (up to 22), so it keeps more precision than offsets.
+  const s = Math.round((box.w / LUCIDE_LIVE) * 1e6) / 1e6
+  return `translate(${round(box.x)} ${round(box.y)}) scale(${s}) translate(${-LUCIDE_MARGIN} ${-LUCIDE_MARGIN})`
+}
+
 /** Where an icon is scaled from: the top-left corner of its box. */
-export function iconOrigin(icon: DesignIcon): Point {
-  return { x: icon.box.x, y: icon.box.y }
+export function iconOrigin(icon: DesignIcon, override?: ElementStyleOverride): Point {
+  const box = iconBox(icon, override)
+  return { x: box.x, y: box.y }
 }
 
 /**
@@ -155,7 +181,7 @@ export function iconTransform(icon: DesignIcon, key: DesignKey | undefined, over
   const pivot = key ? centreOf(key.box) : centreOf(icon.box)
   const sx = override?.scaleX ?? 1
   const sy = override?.scaleY ?? 1
-  const o = iconOrigin(icon)
+  const o = iconOrigin(icon, override)
   const scale = sx !== 1 || sy !== 1
     ? `translate(${round(o.x)} ${round(o.y)}) scale(${round(sx)} ${round(sy)}) translate(${round(-o.x)} ${round(-o.y)})`
     : ''

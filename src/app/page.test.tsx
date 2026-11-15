@@ -1,5 +1,8 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { defaultTheme } from '@/app/types'
+import { AUTOSAVE_DELAY_MS, AUTOSAVE_KEY } from '@/lib/persistence/autosave'
+import { serializeDesign } from '@/lib/persistence/design-file'
 import { slotMap } from '@/lib/slot-map'
 import { editorStore } from '@/store/editor-store'
 import { readPublicFile } from '@/test/fixtures'
@@ -97,6 +100,17 @@ describe('Layers panel and canvas selection', () => {
     fireEvent.click(canvas)
     expect(state().selection).toEqual([])
     expect(layers.getByText('Esc').parentElement?.className).not.toContain('bg-gray-200')
+  })
+
+  it('scrolls the layer list on its own, keeping Pages outside it', async () => {
+    const { layers } = await setup()
+    const list = document.querySelector('[data-layers-scroll]')
+    if (!(list instanceof HTMLElement)) throw new Error('no layer list')
+    expect(list.className).toContain('overflow-y-auto')
+    expect(list.className).toContain('min-h-0')
+    expect(within(list).getByText('R4 Keycaps (Function)')).toBeDefined()
+    expect(list.contains(screen.getByText('Pages'))).toBe(false)
+    expect(layers.getByText('Layers').closest('[data-layers-scroll]')).toBeNull()
   })
 
   it('hides a layer from the panel', async () => {
@@ -204,5 +218,104 @@ describe('Undo and redo controls', () => {
 
     fireEvent.keyDown(screen.getByPlaceholderText('Enter name'), { key: 'z', ctrlKey: true })
     expect(state().overrides['svg-text-31']).toEqual({ text: 'Ä' })
+  })
+})
+
+describe('Keyboard shortcuts', () => {
+  it('nudges the selected key artwork with the arrow keys, Shift for ten units', async () => {
+    const { cap } = await setup()
+    fireEvent.click(cap(KEY_A))
+    fireEvent.keyDown(window, { key: 'ArrowRight' })
+    fireEvent.keyDown(window, { key: 'ArrowUp', shiftKey: true })
+    expect(state().overrides['svg-text-31']).toEqual({ dx: 1, dy: -10 })
+    // Typing in a field moves its caret, not the legend.
+    fireEvent.keyDown(screen.getByPlaceholderText('Enter name'), { key: 'ArrowLeft' })
+    expect(state().overrides['svg-text-31']).toEqual({ dx: 1, dy: -10 })
+  })
+
+  it('selects every key with Ctrl+A and deselects with Escape', async () => {
+    const { canvas } = await setup()
+    fireEvent.keyDown(window, { key: 'a', ctrlKey: true })
+    expect(state().selection).toHaveLength(104)
+    expect(canvas.querySelectorAll('[data-selected-key]')).toHaveLength(104)
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(state().selection).toEqual([])
+  })
+})
+
+describe('Saving designs', () => {
+  const saved = {
+    name: 'Ocean',
+    theme: { ...defaultTheme, accentColor: '#1188aa' },
+    overrides: { 'svg-text-31': { text: 'Ä' } },
+  }
+
+  it('restores the autosaved design on load', async () => {
+    window.localStorage.setItem(AUTOSAVE_KEY, serializeDesign(saved))
+    const { canvas } = await setup()
+    await waitFor(() => expect(state().designName).toBe('Ocean'))
+    expect(canvas.querySelector('text[data-legend-id="svg-text-31"]')?.textContent).toBe('Ä')
+    expect(screen.getByLabelText<HTMLInputElement>('Design name').value).toBe('Ocean')
+    expect(state().history.past).toHaveLength(0)
+  })
+
+  it('autosaves edits made in the editor', async () => {
+    await setup()
+    vi.useFakeTimers()
+    try {
+      act(() => state().setOverride(['svg-text-31'], { text: 'Ö' }))
+      act(() => { vi.advanceTimersByTime(AUTOSAVE_DELAY_MS) })
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(JSON.parse(window.localStorage.getItem(AUTOSAVE_KEY) ?? '{}').overrides).toEqual({ 'svg-text-31': { text: 'Ö' } })
+  })
+
+  it('shows why an autosave could not be restored', async () => {
+    window.localStorage.setItem(AUTOSAVE_KEY, 'not json')
+    await setup()
+    expect((await screen.findByRole('alert')).textContent).toContain('could not be restored')
+  })
+
+  it('opens a design file as one undoable step', async () => {
+    await setup()
+    const input = screen.getByTestId('design-file-input')
+    const file = new File([serializeDesign(saved)], 'ocean.json', { type: 'application/json' })
+    fireEvent.change(input, { target: { files: [file] } })
+    expect((await screen.findByRole('status')).textContent).toContain('Opened “Ocean”')
+    expect(state().overrides).toEqual(saved.overrides)
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(state().overrides).toEqual({})
+  })
+
+  it('refuses a file that is not a design and changes nothing', async () => {
+    await setup()
+    const file = new File(['{"hello":1}'], 'other.json', { type: 'application/json' })
+    fireEvent.change(screen.getByTestId('design-file-input'), { target: { files: [file] } })
+    expect((await screen.findByRole('alert')).textContent).toContain('not a keycap design')
+    expect(state().overrides).toEqual({})
+    expect(state().history.past).toHaveLength(0)
+  })
+
+  it('downloads the design as a JSON file named after it', async () => {
+    await setup()
+    let blob: Blob | undefined
+    const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL }
+    URL.createObjectURL = (b: Blob) => { blob = b; return 'blob:design' }
+    URL.revokeObjectURL = () => {}
+    const clicks: string[] = []
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { clicks.push(this.download) })
+    try {
+      act(() => state().setDesignName('My Board'))
+      act(() => state().setOverride(['svg-text-31'], { text: 'Ä' }))
+      fireEvent.click(screen.getByRole('button', { name: /Save file/ }))
+      expect(clicks).toEqual(['my-board.json'])
+      const text = await blob?.text()
+      expect(JSON.parse(text ?? '{}')).toMatchObject({ name: 'My Board', overrides: { 'svg-text-31': { text: 'Ä' } } })
+    } finally {
+      click.mockRestore()
+      URL.createObjectURL = original.create
+      URL.revokeObjectURL = original.revoke
+    }
   })
 })

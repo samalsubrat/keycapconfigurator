@@ -10,6 +10,11 @@ export interface LegendRun {
   y: number
   /** em */
   letterSpacing: number
+  /**
+   * The run continues the previous one on the same line: it starts where
+   * that one ends, not at its own x (see LegendSpan.flows).
+   */
+  flows?: boolean
 }
 
 /** The text runs a legend draws: the file's tspans, or one run of replacement text. */
@@ -50,9 +55,15 @@ export function missingGlyphs(font: Font, runs: LegendRun[]): string[] {
 /** Outline of a legend's text in the text's own coordinates (y down, baseline at the run's y). */
 export function outlineRuns(font: Font, runs: LegendRun[], size: number): Path {
   const path = new Path()
+  // Pen position after the previous run, as the browser advances it.
+  let penX = 0, penY = 0
   for (const run of runs) {
-    if (run.text === '') continue
-    path.extend(font.getPath(run.text, run.x, run.y, size, { kerning: true, letterSpacing: run.letterSpacing }))
+    const x = run.flows ? penX : run.x
+    const y = run.flows ? penY : run.y
+    const options = { kerning: true, letterSpacing: run.letterSpacing }
+    if (run.text !== '') path.extend(font.getPath(run.text, x, y, size, options))
+    penX = x + font.getAdvanceWidth(run.text, size, options)
+    penY = y
   }
   return path
 }

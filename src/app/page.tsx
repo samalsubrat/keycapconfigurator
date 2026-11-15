@@ -5,6 +5,8 @@ import LeftBar from "./components/LeftBar";
 import MainArea from "./components/MainArea";
 import RightBar from "./components/RightBar";
 import { loadFontCatalog } from "@/lib/fonts/font-store";
+import { commandOf, isOwnedByControl, runCommand } from "@/lib/keyboard-shortcuts";
+import { useDesignAutosave } from "@/lib/persistence/use-design-autosave";
 import { keyOfSlot, slotMap } from "@/lib/slot-map";
 import { resolveSelection } from "@/lib/selection";
 import { buildDesignLayers, type DesignModel } from "@/lib/svg/design-model";
@@ -16,11 +18,6 @@ import { editorStore, useEditorStore } from "@/store/editor-store";
 function designIdsOfLayer(design: DesignModel, layerId: string): string[] {
   if (design.keyById.has(layerId) || design.legendById.has(layerId) || design.iconById.has(layerId)) return [layerId];
   return design.keys.filter(key => key.rowGroup.id === layerId).map(key => key.id);
-}
-
-function isTextEntry(target: EventTarget | null): boolean {
-  return target instanceof HTMLElement
-    && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
 }
 
 export default function Home() {
@@ -65,28 +62,27 @@ export default function Home() {
     void loadFontCatalog();
   }, []);
 
-  // Undo / redo shortcuts, except while typing in a field.
+  // Autosave to this browser, restoring the last design once the artwork is parsed.
+  const design = models?.design ?? null;
+  useDesignAutosave(design);
+
+  // Editor shortcuts (see keyboard-shortcuts.ts), except while a field or a
+  // widget that handles its own keys has focus.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || isTextEntry(e.target)) return;
-      const key = e.key.toLowerCase();
-      if (key === 'z' && !e.shiftKey) {
-        e.preventDefault();
-        editorStore.getState().undo();
-      } else if ((key === 'z' && e.shiftKey) || key === 'y') {
-        e.preventDefault();
-        editorStore.getState().redo();
-      }
+      if (e.defaultPrevented || isOwnedByControl(e.target)) return;
+      const command = commandOf(e);
+      if (command && runCommand(command, editorStore, design)) e.preventDefault();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [design]);
 
   return (
     <div className="flex h-screen overflow-hidden">
-      <LeftBar layers={layers} layerSelection={layerSelection} onLayerSelect={handleLayerSelect} />
+      <LeftBar layers={layers} layerSelection={layerSelection} onLayerSelect={handleLayerSelect} design={design} />
       <MainArea models={models} error={error} />
-      <RightBar design={models?.design ?? null} />
+      <RightBar design={design} />
     </div>
   );
 }

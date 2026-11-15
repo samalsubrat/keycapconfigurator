@@ -66,6 +66,8 @@ const LegendView = memo(function LegendView({ legend, keyModel, showSelection }:
   if (hidden) style.display = 'none'
 
   const spans = legend.node.children.filter(child => child.tag === 'tspan')
+  // Same tspans as legend.spans (built from the same children, in order).
+  const flows = legend.spans.map(span => span.flows)
 
   return (
     <>
@@ -93,7 +95,14 @@ const LegendView = memo(function LegendView({ legend, keyModel, showSelection }:
           <tspan x="0" y="0">{override.text}</tspan>
         ) : spans.length > 0 ? (
           spans.map((span, i) => (
-            <tspan key={i} x={span.attrs.x} y={span.attrs.y} className={namespaceClass(span.attrs.class, DESIGN_PREFIX)}>
+            // A span that continues its line has no x/y of its own, so the
+            // browser draws it from where the previous span ends (LegendSpan.flows).
+            <tspan
+              key={i}
+              x={flows[i] ? undefined : span.attrs.x}
+              y={flows[i] ? undefined : span.attrs.y}
+              className={namespaceClass(span.attrs.class, DESIGN_PREFIX)}
+            >
               {span.text}
             </tspan>
           ))

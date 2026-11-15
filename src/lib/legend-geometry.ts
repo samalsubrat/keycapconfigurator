@@ -2,7 +2,7 @@ import type { Font } from 'opentype.js'
 import type { ElementOverrides, ElementStyleOverride, SVGTheme } from '@/app/types'
 import type { FontStyle } from '@/lib/fonts/catalog'
 import { legendFontSpec, legendLocalBox } from '@/lib/fonts/legend-outline'
-import { iconOrigin } from '@/lib/selection'
+import { iconBox, iconOrigin } from '@/lib/selection'
 import type { DesignIcon, DesignKey, DesignLegend, DesignModel } from '@/lib/svg/design-model'
 import type { Box, Point } from '@/lib/svg/geometry'
 
@@ -93,8 +93,9 @@ export function measureGroups(groups: ArtworkGroup[], overrides: ElementOverride
     }
     for (const icon of group.icons) {
       const override = overrides[icon.id]
-      const origin = iconOrigin(icon)
-      const local = { x: 0, y: 0, w: icon.box.w * (override?.scaleX ?? 1), h: icon.box.h * (override?.scaleY ?? 1) }
+      const origin = iconOrigin(icon, override)
+      const box = iconBox(icon, override)
+      const local = { x: 0, y: 0, w: box.w * (override?.scaleX ?? 1), h: box.h * (override?.scaleY ?? 1) }
       members.push({ id: icon.id, kind: 'icon', origin, override, size: null, box: placedBox(origin, override, local) })
     }
     let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity

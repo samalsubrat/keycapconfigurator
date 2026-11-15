@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { defaultTheme, type ElementOverrides } from '@/app/types'
 import { getLoadedFont } from '@/lib/fonts/font-store'
+import { ensureIcon, getLoadedIcon } from '@/lib/icons/lucide'
 import { slotMap } from '@/lib/slot-map'
 import { elementBox, centreOf, contains, grow, type Box } from '@/lib/svg/geometry'
 import { placeOnTemplate } from '@/lib/svg/template-placement'
@@ -8,7 +9,7 @@ import { SHEETS, type SheetId } from '@/lib/svg/template-model'
 import { descendants, findById, parseSvg, type SvgNode } from '@/lib/svg/tree'
 import { loadDesignModel, loadTemplateModel, readPublicFile } from '@/test/fixtures'
 import {
-  ExportError, exportTemplateSvg, fontsNeeded, LEGENDS_GROUP_ID, paintGroupChildren, removeGroup, type ExportInput,
+  ExportError, exportTemplateSvg, fontsNeeded, iconsNeeded, LEGENDS_GROUP_ID, paintGroupChildren, removeGroup, type ExportInput,
 } from './export-template'
 
 const design = loadDesignModel()
@@ -23,6 +24,7 @@ function input(sheet: SheetId, overrides: ElementOverrides = {}, hidden: string[
     theme: defaultTheme,
     hiddenIds: new Set(hidden),
     fontOf: getLoadedFont,
+    iconOf: getLoadedIcon,
   }
 }
 
@@ -190,6 +192,43 @@ describe('legends in the export', () => {
     const icon = design.keyById.get('key-r4c01')?.icons[0]
     if (!icon) throw new Error('no Caps Lock icon')
     expect(descendants(exported('R1-R2', {}, [icon.id]).legends).find(n => n.attrs.id === icon.id)).toBeUndefined()
+  })
+
+  it('exports a replaced icon as lucide shapes, centred on the original and coloured', async () => {
+    const icon = design.keyById.get('key-r4c01')?.icons[0]
+    if (!icon) throw new Error('no Caps Lock icon')
+    const node = await ensureIcon('arrow-right')
+    const legends = exported('R1-R2', { [icon.id]: { icon: 'arrow-right', fill: '#00aa00', opacity: 50 } }).legends
+    const wrapper = descendants(legends).find(n => n.attrs.id === icon.id)
+    if (!wrapper) throw new Error('icon not exported')
+    expect(wrapper.attrs.opacity).toBe('0.5')
+    const [inner] = wrapper.children
+    expect(inner.attrs).toMatchObject({ fill: 'none', stroke: '#00aa00', 'stroke-width': '2', 'stroke-linecap': 'round' })
+    // lucide's shapes, not the file's artwork.
+    expect(inner.children.map(c => [c.tag, c.attrs.d])).toEqual(node.map(([tag, a]) => [tag, a.d]))
+    expect(inner.children.every(c => c.attrs.key === undefined)).toBe(true)
+    // "arrow-right" is symmetric about the grid centre, so its centre lands on the original icon's centre.
+    const box = elementBox(wrapper)
+    if (!box) throw new Error('no geometry')
+    expect(centreOf(box).x).toBeCloseTo(centreOf(icon.box).x, 2)
+    expect(centreOf(box).y).toBeCloseTo(centreOf(icon.box).y, 2)
+  })
+
+  it('resolves currentColor fills of lucide shapes to the icon colour', async () => {
+    await ensureIcon('key-round')
+    const icon = design.keyById.get('key-r4c01')?.icons[0]
+    if (!icon) throw new Error('no Caps Lock icon')
+    const svg = exportTemplateSvg(input('R1-R2', { [icon.id]: { icon: 'key-round', fill: '#112233' } }))
+    expect(svg).not.toContain('currentColor')
+  })
+
+  it('refuses an icon that has not been loaded, and lists the icons an export needs', () => {
+    const icon = design.keyById.get('key-r4c01')?.icons[0]
+    if (!icon) throw new Error('no Caps Lock icon')
+    const overrides = { [icon.id]: { icon: 'cable-car' } }
+    expect(() => exportTemplateSvg(input('R1-R2', overrides))).toThrow(/icon "cable-car" is not loaded/)
+    expect(iconsNeeded(input('R1-R2', overrides))).toEqual(['cable-car'])
+    expect(iconsNeeded(input('R1-R2', overrides, [icon.id]))).toEqual([])
   })
 
   it('writes the same inline styles for every icon shape that shared a class', () => {

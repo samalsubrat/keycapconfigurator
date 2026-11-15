@@ -3,8 +3,9 @@
 import React, { useState } from 'react'
 import { Download } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { ExportError, exportTemplateSvg, fontsNeeded } from '@/lib/export/export-template'
+import { ExportError, exportTemplateSvg, fontsNeeded, iconsNeeded } from '@/lib/export/export-template'
 import { ensureFont, getLoadedFont } from '@/lib/fonts/font-store'
+import { ensureIcon, getLoadedIcon } from '@/lib/icons/lucide'
 import { slotMap } from '@/lib/slot-map'
 import type { SheetId } from '@/lib/svg/template-model'
 import type { SvgModels } from '@/lib/svg/use-svg-models'
@@ -40,11 +41,15 @@ const ExportButton = ({ models, sheet }: { models: SvgModels; sheet: SheetId }) 
         theme,
         hiddenIds: new Set(hiddenIds),
         fontOf: getLoadedFont,
+        iconOf: getLoadedIcon,
       }
-      const results = await Promise.allSettled(fontsNeeded(input).map(f => ensureFont(f.family, f.weight, f.style)))
+      const results = await Promise.allSettled([
+        ...fontsNeeded(input).map(f => ensureFont(f.family, f.weight, f.style)),
+        ...iconsNeeded(input).map(name => ensureIcon(name)),
+      ])
       const failed = results.flatMap(r => (r.status === 'rejected' ? [r.reason instanceof Error ? r.reason.message : String(r.reason)] : []))
       if (failed.length > 0) {
-        setProblems(failed.map(m => `Font not available: ${m}`))
+        setProblems(failed.map(m => `Not available: ${m}`))
         return
       }
       download(exportTemplateSvg(input), `${sheet}-legends.svg`)

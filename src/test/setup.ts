@@ -12,4 +12,6 @@ beforeAll(() => {
 
 afterEach(() => {
   cleanup()
+  // Autosave writes here; no test may see another test's design.
+  try { window.localStorage.clear() } catch { /* not in a DOM environment */ }
 })

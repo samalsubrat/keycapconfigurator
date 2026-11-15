@@ -24,6 +24,11 @@ interface HistoryEntry {
 
 export type SelectMode = 'replace' | 'toggle' | 'add'
 
+export interface EditorNotice {
+  kind: 'info' | 'error'
+  text: string
+}
+
 export interface EditorState extends EditorDocument {
   activePage: PageId
   /** Selected design element ids (key ids and legend ids). Not part of history. */
@@ -32,9 +37,19 @@ export interface EditorState extends EditorDocument {
   hiddenIds: string[]
   /** Show each key's size in units on the design page. View state, not part of history. */
   showKeycapUnits: boolean
+  /** The design's name. Saved with the design, but renaming is not an undo step. */
+  designName: string
+  /** A message about saving, restoring or opening a design. View state, not part of history. */
+  notice: EditorNotice | null
   history: { past: HistoryEntry[]; future: HistoryEntry[] }
 
   setActivePage: (page: PageId) => void
+  setDesignName: (name: string) => void
+  setNotice: (notice: EditorNotice | null) => void
+  /** Replace the document with an opened design, as one undo step. The name is replaced too. */
+  importDesign: (design: EditorDocument & { name: string }) => void
+  /** Start from a saved design (autosave restore): replaces the document and clears history. */
+  restoreDesign: (design: EditorDocument & { name: string }) => void
   /**
    * The only way to change `theme` and `overrides`. The recipe mutates a
    * draft; the change is recorded as one undo step. Edits that share a
@@ -57,6 +72,7 @@ export interface EditorState extends EditorDocument {
 }
 
 export const COALESCE_WINDOW_MS = 500
+export const DEFAULT_DESIGN_NAME = 'Keycap Configurator'
 const HISTORY_LIMIT = 200
 
 export interface EditorStoreOptions {
@@ -74,9 +90,27 @@ export function createEditorStore(options: EditorStoreOptions = {}): StoreApi<Ed
     selection: [],
     hiddenIds: [...DEFAULT_HIDDEN_LAYER_IDS],
     showKeycapUnits: false,
+    designName: DEFAULT_DESIGN_NAME,
+    notice: null,
     history: { past: [], future: [] },
 
     setActivePage: page => set({ activePage: page }),
+
+    setDesignName: name => set({ designName: name }),
+
+    setNotice: notice => set({ notice }),
+
+    importDesign: ({ name, theme, overrides }) => {
+      get().applyPatch(draft => {
+        draft.theme = theme
+        draft.overrides = overrides
+      })
+      set({ designName: name })
+    },
+
+    restoreDesign: ({ name, theme, overrides }) => {
+      set({ theme, overrides, designName: name, history: { past: [], future: [] } })
+    },
 
     applyPatch: (recipe, patchOptions) => {
       const state = get()

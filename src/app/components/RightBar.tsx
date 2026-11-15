@@ -6,6 +6,7 @@ import { ButtonGroup } from "@/components/ui/button-group"
 import { InputGroup, InputGroupInput, InputGroupAddon } from '@/components/ui/input-group'
 import { AlignCenterHorizontal, AlignCenterVertical, AlignEndVertical, AlignStartVertical, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, Bold, FlipHorizontal2, FlipVertical2, Italic, Plus, RotateCwSquare, TextAlignCenter, TextAlignEnd, TextAlignStart, Underline, Upload, VectorSquare } from 'lucide-react'
 import ColorPicker from './ColorPicker'
+import IconPicker from './IconPicker'
 import {
   Combobox,
   ComboboxContent,
@@ -117,8 +118,6 @@ interface RightBarProps {
 }
 
 const RightBar = ({ design }: RightBarProps) => {
-  const icons = ["Arrow Left", "Arrow Right", "Chevron Left", "Chevron Right", "Down"]
-
   const theme = useEditorStore(s => s.theme)
   const overrides = useEditorStore(s => s.overrides)
   const selection = useEditorStore(s => s.selection)
@@ -560,48 +559,10 @@ const RightBar = ({ design }: RightBarProps) => {
 
         </div>
 
-        {/* Icons: no icon library exists in the project yet, so the section stays inert */}
+        {/* Icons: replace the selected keys' icons with lucide icons */}
         <div className='space-y-2  p-3 border-b border-gray-300'>
-          <div>
-            <h1 className='text-black font-semibold text-sm'>Icons</h1>
-            <p className='text-xs text-muted-foreground'>{NOT_AVAILABLE}</p>
-          </div>
-
-          <div className='space-y-2 pointer-events-none opacity-50' aria-disabled="true">
-            {/* icons selector  */}
-            <Combobox items={icons} defaultValue="Arrow Left">
-              <div className='relative' >
-                <span className='absolute top-1 left-3 text-xs text-muted-foreground z-10'>Select an Icon</span>
-                <ComboboxInput placeholder="Select an icon" disabled className='h-12 [&_input]:pt-4 hover:bg-gray-100' />
-              </div>
-              <ComboboxContent >
-                <ComboboxEmpty>No items found.</ComboboxEmpty>
-                <ComboboxList>
-                  {(item) => (
-                    <ComboboxItem key={item} value={item}>
-                      {item}
-                    </ComboboxItem>
-                  )}
-                </ComboboxList>
-              </ComboboxContent>
-            </Combobox>
-
-
-            {/* Buttons for thickness  */}
-            <ButtonGroup className='h-8 grid grid-cols-3 w-full'>
-              <Button variant="outline" size="sm" disabled>
-                Solid
-              </Button>
-              <Button variant="outline" size="sm" disabled>
-                Regular
-              </Button>
-              <Button variant="outline" size="sm" disabled>
-                Light
-              </Button>
-            </ButtonGroup>
-
-            <div className='p-7 w-full rounded-sm border border-gray-300 '></div>
-          </div>
+          <h1 className='text-black font-semibold text-sm'>Icons</h1>
+          <IconPicker icons={selectedIcons} overrides={overrides} />
         </div>
 
         <div className='p-3'>

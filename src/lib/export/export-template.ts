@@ -2,8 +2,10 @@ import type { ElementOverrides, SVGTheme } from '@/app/types'
 import { variantKey, type FontStyle } from '@/lib/fonts/catalog'
 import { legendFontSpec, legendRuns, missingGlyphs, outlineRuns, pathBoxOf } from '@/lib/fonts/legend-outline'
 import type { FontLookup } from '@/lib/legend-geometry'
-import { iconTransform, keyFill, legendTransform } from '@/lib/selection'
+import type { IconNode } from '@/lib/icons/lucide'
+import { iconBox, iconFill, iconTransform, keyFill, legendTransform, lucidePlacement } from '@/lib/selection'
 import type { ClassStyles } from '@/lib/svg/css'
+import type { Box } from '@/lib/svg/geometry'
 import type { DesignModel } from '@/lib/svg/design-model'
 import type { SlotMap } from '@/lib/svg/slot-assignment'
 import { placeOnTemplate, type SlotPlacement } from '@/lib/svg/template-placement'
@@ -20,7 +22,8 @@ import type { SvgNode } from '@/lib/svg/tree'
  * Geometry is never touched. Every legend is converted
  * to an outlined <path> with opentype.js from the same font file the editor
  * displays; icons are copied as paths with their styles written inline, so
- * nothing depends on either file's stylesheet.
+ * nothing depends on either file's stylesheet. Icons replaced by a lucide
+ * icon are written as lucide's own stroked shapes.
  */
 
 export const LEGENDS_GROUP_ID = 'Legends'
@@ -42,6 +45,8 @@ export interface ExportInput {
   /** Hidden design layers (keys and legends) are left out of the export. */
   hiddenIds: ReadonlySet<string>
   fontOf: FontLookup
+  /** Loaded lucide icons, for icons replaced through their `icon` override. */
+  iconOf: (name: string) => IconNode | undefined
 }
 
 export interface FontNeed {
@@ -66,6 +71,18 @@ export function fontsNeeded(input: Pick<ExportInput, 'design' | 'template' | 'sl
     }
   }
   return [...needs.values()]
+}
+
+/** The lucide icons an export of this sheet needs, so they can be loaded first. */
+export function iconsNeeded(input: Pick<ExportInput, 'design' | 'template' | 'slotMap' | 'hiddenIds' | 'overrides'>): string[] {
+  const names = new Set<string>()
+  for (const { key } of visiblePlacements(input)) {
+    for (const icon of key.icons) {
+      const name = input.overrides[icon.id]?.icon
+      if (name && !input.hiddenIds.has(icon.id)) names.add(name)
+    }
+  }
+  return [...names]
 }
 
 // ── XML helpers ─────────────────────────────────────────────
@@ -172,6 +189,38 @@ export function removeGroup(source: string, id: string): string {
 
 const r3 = (n: number): string => String(Math.round(n * 1000) / 1000)
 
+/**
+ * A lucide replacement icon: the same placement and presentation as on
+ * screen (LucideShapes.tsx), with currentColor resolved to the icon's colour.
+ * Strokes stay strokes; they need no font, so nothing is outlined.
+ */
+function serializeLucide(id: string, transform: string, box: Box, node: IconNode, colour: string, opacity: number | undefined): string {
+  const shapes = node.map(([tag, shapeAttrs]) => {
+    const pairs: [string, string | undefined][] = Object.entries(shapeAttrs)
+      .filter(([name]) => name !== 'key')
+      .map(([name, value]) => [name, value === 'currentColor' ? colour : value])
+    return `          <${tag}${attrs(pairs)}/>`
+  })
+  return [
+    `      <g${attrs([
+      ['id', id],
+      ['transform', transform || undefined],
+      ['opacity', opacity !== undefined && opacity !== 100 ? r3(opacity / 100) : undefined],
+    ])}>`,
+    `        <g${attrs([
+      ['transform', lucidePlacement(box)],
+      ['fill', 'none'],
+      ['stroke', colour],
+      ['stroke-width', '2'],
+      ['stroke-linecap', 'round'],
+      ['stroke-linejoin', 'round'],
+    ])}>`,
+    ...shapes,
+    '        </g>',
+    '      </g>',
+  ].join('\n')
+}
+
 export function exportTemplateSvg(input: ExportInput): string {
   const { design, template, overrides, theme, hiddenIds, fontOf } = input
   const problems: string[] = []
@@ -184,6 +233,12 @@ export function exportTemplateSvg(input: ExportInput): string {
       if (hiddenIds.has(icon.id)) continue
       const override = overrides[icon.id]
       const transform = iconTransform(icon, key, override)
+      if (override?.icon) {
+        const node = input.iconOf(override.icon)
+        if (!node) { problems.push(`${key.name} (${icon.id}): icon "${override.icon}" is not loaded`); continue }
+        parts.push(serializeLucide(icon.id, transform, iconBox(icon, override), node, iconFill(icon, override), override.opacity))
+        continue
+      }
       parts.push([
         `      <g${attrs([
           ['id', icon.id],

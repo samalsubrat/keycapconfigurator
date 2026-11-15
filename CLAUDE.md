@@ -14,7 +14,11 @@ README.md documents the architecture rules in full; read it before structural ch
 ## Project Structure
 
 - `src/app/page.tsx` - composition of the panels, page-scoped layers, keyboard shortcuts. No editor state.
-- `src/store/editor-store.ts` - the single editor store (Zustand + Immer): page, theme, overrides, selection, hidden layers, undo history.
+- `src/store/editor-store.ts` - the single editor store (Zustand + Immer): page, theme, overrides, selection, hidden layers, design name, notices, undo history.
+- `src/lib/persistence/` - the versioned design file format (`design-file.ts`), localStorage autosave and restore. Bump `DESIGN_FILE_VERSION` and add a `migrate` step when the saved shape changes.
+- `src/lib/icons/` - Lucide icons that replace artwork icons (`icon` override): generated catalogue (`pnpm icons:catalog` after upgrading lucide-react; never edit it by hand), search, on-demand loading through `lucide-react/dynamicIconImports`. Screen, picker and export all draw from the same loaded icon data; placement lives in `src/lib/selection.ts` (`iconBox`, `lucidePlacement`).
+- `src/lib/keyboard-shortcuts.ts` - editor shortcuts (`commandOf` / `runCommand`); `page.tsx` only wires the listener.
+- `docs/recon/reference/` - observation notes on a reference configurator: behaviour and structure only, never its code, assets or data.
 - `src/app/components/` - panels, canvases and per-key SVG components.
 - `src/app/types.ts` - shared types (`PageId`, `LayerNode`, `ElementStyleOverride`, `SVGTheme`) and row classification.
 - `src/lib/svg/` - SVG parsing, geometry, design/template models, slot assignment and placement.
@@ -49,7 +53,8 @@ pnpm audit:svg
 - Templates are derived views: never store legend or style data per template, and match design keys to slots only through `src/lib/slot-map.json`.
 - Render from the parsed SVG tree with memoised per-key components; do not re-inject SVG strings.
 - Template slots are painted from the design key colours (never the template files' own colours). Export must keep the template file byte for byte apart from the documented changes (slot paint, sample legend removed, Legends group); the golden-master test in `src/lib/export/export-template.test.ts` enforces it.
-- Tests never touch the network: `src/test/setup.ts` disables font fetching and installs generated fixture fonts.
+- Tests never touch the network: `src/test/setup.ts` disables font fetching and installs generated fixture fonts, and clears localStorage after each test.
+- Saved designs are validated field by field on load; never apply a design file or autosave partially.
 - Use the shared types in `src/app/types.ts` instead of duplicating shapes.
 - Treat derived element ids (`svg-text-N`, `key-rRcCC`, `key-rRcCC-iconN`, `<sheet>:bBcC`) and row ordering as part of the interaction model; parsing changes must keep them stable.
 - Namespace CSS classes for every inline SVG.

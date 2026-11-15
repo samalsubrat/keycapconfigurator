@@ -408,3 +408,63 @@ describe('icons', () => {
     expect(field('X position').value).toBe(String(ALIGN_INSET.x))
   })
 })
+
+describe('icon picker', () => {
+  const capsIcon = () => {
+    const icon = key(KEY_CAPS).icons[0]
+    if (!icon) throw new Error('fixture: Caps Lock has no icon')
+    return icon
+  }
+  const iconTile = (name: string) => within(screen.getByRole('group', { name: 'Icons' })).getByRole<HTMLButtonElement>('button', { name })
+
+  it('is disabled until a key with an icon is selected', () => {
+    expect(iconTile('arrow-left').disabled).toBe(true)
+    selectIds(KEY_A)
+    expect(iconTile('arrow-left').disabled).toBe(true)
+    expect(screen.getByText(/Select a key with an icon/)).toBeDefined()
+    selectIds(KEY_CAPS)
+    expect(iconTile('arrow-left').disabled).toBe(false)
+    expect(screen.getByTestId('current-icon').textContent).toBe('Original artwork')
+  })
+
+  it('replaces the icon with the picked one, as one undo step, and goes back to the original', () => {
+    selectIds(KEY_CAPS)
+    fireEvent.click(iconTile('arrow-big-up'))
+    expect(state().overrides[capsIcon().id]).toEqual({ icon: 'arrow-big-up' })
+    expect(state().history.past).toHaveLength(1)
+    expect(iconTile('arrow-big-up').getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByTestId('current-icon').textContent).toBe('arrow-big-up')
+
+    fireEvent.click(screen.getByRole('button', { name: /Original/ }))
+    expect(state().overrides[capsIcon().id]?.icon).toBeUndefined()
+    expect(screen.getByTestId('current-icon').textContent).toBe('Original artwork')
+  })
+
+  it('finds icons by search, and says when nothing matches', () => {
+    selectIds(KEY_CAPS)
+    fireEvent.change(screen.getByLabelText('Search icons'), { target: { value: 'house' } })
+    expect(iconTile('house')).toBeDefined()
+    fireEvent.change(screen.getByLabelText('Search icons'), { target: { value: 'zzzz-nothing' } })
+    expect(screen.getByText(/No icons match/)).toBeDefined()
+  })
+
+  it('replaces every selected icon at once, and shows Mixed when they differ', () => {
+    const enter = design.keys.find(k => k.icons.length > 0 && k.id !== KEY_CAPS)
+    if (!enter) throw new Error('fixture: no second icon key')
+    selectIds(KEY_CAPS, enter.id)
+    act(() => state().setOverride([capsIcon().id], { icon: 'lock' }))
+    expect(screen.getByTestId('current-icon').textContent).toBe('Mixed')
+    fireEvent.click(iconTile('arrow-left'))
+    for (const icon of [capsIcon(), ...enter.icons]) expect(state().overrides[icon.id]?.icon).toBe('arrow-left')
+  })
+
+  it('measures a replaced icon by its square live area, so position and size keep working', () => {
+    selectIds(KEY_CAPS)
+    fireEvent.click(iconTile('arrow-big-up'))
+    const side = Math.max(capsIcon().box.w, capsIcon().box.h)
+    expect(Number(field('Width').value)).toBeCloseTo(side, 1)
+    expect(Number(field('Height').value)).toBeCloseTo(side, 1)
+    commit('Width', String(side * 2))
+    expect(state().overrides[capsIcon().id]).toMatchObject({ icon: 'arrow-big-up', scaleX: 2, scaleY: 2 })
+  })
+})

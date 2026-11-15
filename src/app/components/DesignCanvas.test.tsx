@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { editorStore } from '@/store/editor-store'
 import { loadDesignModel } from '@/test/fixtures'
@@ -56,6 +56,16 @@ describe('DesignCanvas rendering', () => {
     const scroll = legend('svg-text-93')
     expect(scroll.querySelectorAll('tspan')).toHaveLength(3)
     expect(scroll.textContent).toBe('Scroll')
+  })
+
+  it('lets the pieces of a kerned word follow each other instead of sitting at fixed x positions', () => {
+    const { legend } = setup()
+    // At the file's x positions, any other font or size leaves gaps ("Sc roll").
+    const pieces = Array.from(legend('svg-text-93').querySelectorAll('tspan'))
+    expect(pieces.map(t => t.getAttribute('x'))).toEqual(['0', null, null])
+    expect(pieces.map(t => t.getAttribute('y'))).toEqual(['0', null, null])
+    // The kerning class of the middle piece is kept.
+    expect(pieces[1].getAttribute('class')).toMatch(/^fp_cls-\d+$/)
   })
 
   it('applies overrides and theme to the keys they belong to', () => {
@@ -116,6 +126,41 @@ describe('DesignCanvas rendering', () => {
     for (const shape of Array.from(g()?.querySelectorAll('path, rect') ?? [])) {
       expect(shape).toHaveProperty('style.fill', 'rgb(0, 170, 0)')
     }
+  })
+
+  it('replaces an icon with a lucide icon, coloured and outlined like the original', async () => {
+    const { svg } = setup()
+    const icon = model.keyById.get(KEY_CAPS)?.icons[0]
+    if (!icon) throw new Error('no Caps Lock icon')
+    const g = () => svg.querySelector(`[data-icon-id="${icon.id}"]`)
+    /** Shapes of the file's artwork: not lucide's, not the selection outline. */
+    const fileShapes = () => Array.from(g()?.querySelectorAll('path, rect') ?? [])
+      .filter(el => !el.closest('[data-lucide-icon]') && !el.hasAttribute('data-outline-for'))
+    const originalShapes = fileShapes().length
+    expect(originalShapes).toBeGreaterThan(0)
+
+    act(() => {
+      state().setOverride([icon.id], { icon: 'arrow-big-up', fill: '#00aa00', opacity: 40 })
+      state().select(icon.id)
+    })
+    const lucide = await waitFor(() => {
+      const el = g()?.querySelector('[data-lucide-icon="arrow-big-up"]')
+      if (!el) throw new Error('replacement not drawn yet')
+      return el
+    })
+    // The file's artwork is gone; lucide's strokes take the icon colour.
+    expect(fileShapes()).toHaveLength(0)
+    expect(lucide.getAttribute('stroke')).toBe('currentColor')
+    expect(lucide.getAttribute('fill')).toBe('none')
+    expect(lucide).toHaveProperty('style.color', 'rgb(0, 170, 0)')
+    expect(g()).toHaveProperty('style.opacity', '0.4')
+    // The selection outline follows the replacement's square.
+    const side = Math.max(icon.box.w, icon.box.h)
+    expect(Number(svg.querySelector(`[data-outline-for="${icon.id}"]`)?.getAttribute('width'))).toBeCloseTo(side + 4, 3)
+
+    act(() => state().undo())
+    expect(g()?.querySelector('[data-lucide-icon]')).toBeNull()
+    expect(fileShapes()).toHaveLength(originalShapes)
   })
 
   it('hides the legends of a hidden layer', () => {

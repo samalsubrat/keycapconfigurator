@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "audit:svg": "tsx scripts/audit-svgs.ts",
+    "icons:catalog": "tsx scripts/lucide-catalog.ts",
     "test": "vitest run"
   },
   "dependencies": {
