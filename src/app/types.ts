@@ -124,3 +124,56 @@ export function parseTranslateY(transform: string): number | null {
     const m = transform.match(/translate\(\s*[\d.-]+[\s,]+([\d.-]+)\s*\)/);
     return m ? parseFloat(m[1]) : null;
 }
+
+/** Get readable text content from an SVG text element. */
+export function getTextContent(el: Element): string {
+    const spans = el.querySelectorAll('tspan');
+    if (spans.length > 0) {
+        return Array.from(spans).map(span => span.textContent || '').join('');
+    }
+    return el.textContent?.trim() || '';
+}
+
+/**
+ * Scan an SVG's text elements, assign stable layer ids and build its layer tree.
+ * The element map is used by the legacy inline SVG renderer to update visibility.
+ */
+export function extractLayersFromSVG(
+    svg: SVGSVGElement,
+): { layers: LayerNode[]; elementMap: Map<string, Element> } {
+    const groups = new Map<string, { name: string; children: LayerNode[] }>();
+    const elementMap = new Map<string, Element>();
+
+    for (const boundary of ROW_BOUNDARIES) {
+        groups.set(boundary.id, { name: boundary.name, children: [] });
+    }
+
+    svg.querySelectorAll('text').forEach((text, index) => {
+        const y = parseTranslateY(text.getAttribute('transform') || '');
+        if (y === null) return;
+
+        const content = getTextContent(text);
+        if (!content.trim()) return;
+
+        const row = classifyRow(y);
+        const id = `svg-text-${index}`;
+        text.setAttribute('data-layer-id', id);
+        elementMap.set(id, text);
+
+        groups.get(row.id)?.children.push({
+            id,
+            name: content,
+            type: 'layer',
+        });
+    });
+
+    return {
+        layers: ROW_BOUNDARIES.flatMap(boundary => {
+            const group = groups.get(boundary.id);
+            return group && group.children.length > 0
+                ? [{ id: boundary.id, name: group.name, type: 'group' as const, children: group.children }]
+                : [];
+        }),
+        elementMap,
+    };
+}
