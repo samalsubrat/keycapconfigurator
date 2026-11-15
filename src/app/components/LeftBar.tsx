@@ -1,7 +1,7 @@
 'use client'
 
-import React, { useState, useCallback, useRef, useEffect } from 'react'
-import { ChevronRight, ChevronDown, Pencil, Redo2, Undo2, Eye, EyeOff } from 'lucide-react';
+import React, { useState, useCallback, useMemo, useRef, useEffect } from 'react'
+import { ChevronRight, Pencil, Redo2, Undo2, Eye, EyeOff } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import {
     Combobox,
@@ -14,6 +14,8 @@ import {
 import { type LayerNode } from '../types';
 
 // ─── Helpers ────────────────────────────────────────────────────────────
+
+const EMPTY_IDS: Set<string> = new Set();
 
 function updateNodeName(nodes: LayerNode[], id: string, newName: string): LayerNode[] {
     return nodes.map(node => {
@@ -33,6 +35,41 @@ function getFlatVisibleIds(nodes: LayerNode[], expandedIds: Set<string>): string
     }
     return result;
 }
+
+// ─── RenameInput ────────────────────────────────────────────────────────
+// Mounted only while a row is being renamed, so its draft value starts from
+// the current name on every rename without syncing state in an effect.
+
+interface RenameInputProps {
+    initialName: string;
+    onFinish: (newName: string) => void;
+    onCancel: () => void;
+}
+
+const RenameInput: React.FC<RenameInputProps> = ({ initialName, onFinish, onCancel }) => {
+    const inputRef = useRef<HTMLInputElement>(null);
+    const [value, setValue] = useState(initialName);
+
+    useEffect(() => {
+        inputRef.current?.focus();
+        inputRef.current?.select();
+    }, []);
+
+    return (
+        <input
+            ref={inputRef}
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            onKeyDown={(e) => {
+                if (e.key === 'Enter') onFinish(value);
+                else if (e.key === 'Escape') onCancel();
+            }}
+            onBlur={() => onFinish(value)}
+            className='text-sm bg-white text-black border border-gray-300 rounded -ml-2 pl-2 pr-1  h-full outline-none flex-1 min-w-0'
+            onClick={(e) => e.stopPropagation()}
+        />
+    );
+};
 
 // ─── LayerRow (recursive) ───────────────────────────────────────────────
 
@@ -65,27 +102,6 @@ const LayerRow: React.FC<LayerRowProps> = ({
     const isHidden = hiddenIds.has(node.id);
     const isHovered = hoveredId === node.id;
     const isRenaming = renamingId === node.id;
-    const renameRef = useRef<HTMLInputElement>(null);
-    const [renameValue, setRenameValue] = useState(node.name);
-
-    useEffect(() => {
-        if (isRenaming && renameRef.current) {
-            renameRef.current.focus();
-            renameRef.current.select();
-        }
-    }, [isRenaming]);
-
-    useEffect(() => {
-        setRenameValue(node.name);
-    }, [node.name, isRenaming]);
-
-    const handleRenameKeyDown = (e: React.KeyboardEvent) => {
-        if (e.key === 'Enter') {
-            onFinishRename(node.id, renameValue);
-        } else if (e.key === 'Escape') {
-            onCancelRename();
-        }
-    };
 
     const paddingLeft = depth * 16 + 4;
 
@@ -126,14 +142,10 @@ const LayerRow: React.FC<LayerRowProps> = ({
 
                 {/* Name / rename input */}
                 {isRenaming ? (
-                    <input
-                        ref={renameRef}
-                        value={renameValue}
-                        onChange={(e) => setRenameValue(e.target.value)}
-                        onKeyDown={handleRenameKeyDown}
-                        onBlur={() => onFinishRename(node.id, renameValue)}
-                        className='text-sm bg-white text-black border border-gray-300 rounded -ml-2 pl-2 pr-1  h-full outline-none flex-1 min-w-0'
-                        onClick={(e) => e.stopPropagation()}
+                    <RenameInput
+                        initialName={node.name}
+                        onFinish={(newName) => onFinishRename(node.id, newName)}
+                        onCancel={onCancelRename}
                     />
                 ) : (
                     <span className='truncate flex-1'>{node.name}</span>
@@ -200,44 +212,36 @@ const LeftBar = ({ activePage, onPageChange, svgLayers, hiddenIds: externalHidde
     const keycapUnits = ["Hide", "Show"]
 
     // ── Layers state (populated from SVG when available) ─────────────
-    const [layers, setLayers] = useState<LayerNode[]>([]);
+    // Layer names shown in the panel = extracted SVG layers + local renames
+    const [renames, setRenames] = useState<Map<string, string>>(new Map());
+    const layers = useMemo(() => {
+        let result = svgLayers ?? [];
+        renames.forEach((name, id) => {
+            result = updateNodeName(result, id, name);
+        });
+        return result;
+    }, [svgLayers, renames]);
     const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
     const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-    const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
+    // Visibility is owned by the parent; this panel only reads and requests changes
+    const hiddenIds = externalHiddenIds ?? EMPTY_IDS;
 
-    // Sync layers from SVG extraction
-    useEffect(() => {
-        if (svgLayers && svgLayers.length > 0) {
-            setLayers(svgLayers);
-        }
-    }, [svgLayers]);
-
-    // Sync external hiddenIds
-    useEffect(() => {
-        if (externalHiddenIds) {
-            setHiddenIds(externalHiddenIds);
-        }
-    }, [externalHiddenIds]);
-
-    // Sync external selection from canvas double-click
-    useEffect(() => {
+    // Sync external selection from canvas double-click (adjusted during render
+    // when the prop changes, instead of in an effect)
+    const [syncedExternalId, setSyncedExternalId] = useState<string | null | undefined>(undefined);
+    if (syncedExternalId !== externalSelectedId) {
+        setSyncedExternalId(externalSelectedId);
         if (externalSelectedId) {
             setSelectedIds(new Set([externalSelectedId]));
             // Auto-expand the parent group so the selected item is visible
-            for (const group of layers) {
-                if (group.children?.some(c => c.id === externalSelectedId)) {
-                    setExpandedIds(prev => {
-                        const next = new Set(prev);
-                        next.add(group.id);
-                        return next;
-                    });
-                    break;
-                }
+            const parent = layers.find(group => group.children?.some(c => c.id === externalSelectedId));
+            if (parent && !expandedIds.has(parent.id)) {
+                setExpandedIds(new Set(expandedIds).add(parent.id));
             }
         } else {
             setSelectedIds(new Set());
         }
-    }, [externalSelectedId, layers]);
+    }
     const [hoveredId, setHoveredId] = useState<string | null>(null);
     const [renamingId, setRenamingId] = useState<string | null>(null);
     const [lastSelectedId, setLastSelectedId] = useState<string | null>(null);
@@ -280,24 +284,20 @@ const LeftBar = ({ activePage, onPageChange, svgLayers, hiddenIds: externalHidde
     }, [renamingId, lastSelectedId, layers, expandedIds]);
 
     const toggleVisibility = useCallback((id: string) => {
-        setHiddenIds(prev => {
-            const next = new Set(prev);
-            if (next.has(id)) next.delete(id);
-            else next.add(id);
-            // Also toggle all children if it's a group
-            const group = layers.find(l => l.id === id);
-            if (group?.children) {
-                const shouldHide = !prev.has(id);
-                group.children.forEach(child => {
-                    if (shouldHide) next.add(child.id);
-                    else next.delete(child.id);
-                });
-            }
-            // Defer parent notification to avoid setState-during-render
-            queueMicrotask(() => onHiddenIdsChange?.(next));
-            return next;
-        });
-    }, [layers, onHiddenIdsChange]);
+        const next = new Set(hiddenIds);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        // Also toggle all children if it's a group
+        const group = layers.find(l => l.id === id);
+        if (group?.children) {
+            const shouldHide = !hiddenIds.has(id);
+            group.children.forEach(child => {
+                if (shouldHide) next.add(child.id);
+                else next.delete(child.id);
+            });
+        }
+        onHiddenIdsChange?.(next);
+    }, [layers, hiddenIds, onHiddenIdsChange]);
 
     const startRename = useCallback((id: string) => {
         setRenamingId(id);
@@ -305,7 +305,7 @@ const LeftBar = ({ activePage, onPageChange, svgLayers, hiddenIds: externalHidde
 
     const finishRename = useCallback((id: string, newName: string) => {
         if (newName.trim()) {
-            setLayers(prev => updateNodeName(prev, id, newName.trim()));
+            setRenames(prev => new Map(prev).set(id, newName.trim()));
         }
         setRenamingId(null);
     }, []);

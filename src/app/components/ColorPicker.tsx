@@ -1,7 +1,6 @@
 'use client'
 
 import React, { useState, useRef, useCallback, useEffect } from 'react'
-import { Eye, EyeOff, Minus } from 'lucide-react'
 import { InputGroup, InputGroupInput, InputGroupAddon } from '@/components/ui/input-group'
 import { ButtonGroup } from '@/components/ui/button-group'
 
@@ -48,24 +47,21 @@ function hueToRGB(h: number): string {
 function useDrag(
     onDrag: (x: number, y: number, rect: DOMRect) => void,
 ) {
-    const ref = useRef<HTMLDivElement>(null)
-
-    const handlePointer = useCallback((e: React.PointerEvent) => {
+    const handlePointer = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
         e.preventDefault()
-        const el = ref.current
-        if (!el) return
+        const el = e.currentTarget
         el.setPointerCapture(e.pointerId)
         const rect = el.getBoundingClientRect()
         onDrag(e.clientX - rect.left, e.clientY - rect.top, rect)
     }, [onDrag])
 
-    const handleMove = useCallback((e: React.PointerEvent) => {
+    const handleMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
         if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
-        const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
+        const rect = e.currentTarget.getBoundingClientRect()
         onDrag(e.clientX - rect.left, e.clientY - rect.top, rect)
     }, [onDrag])
 
-    return { ref, onPointerDown: handlePointer, onPointerMove: handleMove }
+    return { onPointerDown: handlePointer, onPointerMove: handleMove }
 }
 
 // ─── Checkerboard pattern for opacity backgrounds ───────────────────────
@@ -192,7 +188,6 @@ const ColorPicker: React.FC<ColorPickerProps> = ({ hex, opacity, onChange, class
                     {/* Saturation/Value gradient */}
                     <div
                         {...svDrag}
-                        ref={svDrag.ref}
                         className="relative w-full h-36 rounded cursor-crosshair select-none touch-none"
                         style={{
                             background: `
@@ -216,7 +211,6 @@ const ColorPicker: React.FC<ColorPickerProps> = ({ hex, opacity, onChange, class
                     {/* Hue slider */}
                     <div
                         {...hueDrag}
-                        ref={hueDrag.ref}
                         className="relative w-full h-3 rounded-full cursor-pointer select-none touch-none"
                         style={{
                             background: 'linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)',
@@ -236,7 +230,6 @@ const ColorPicker: React.FC<ColorPickerProps> = ({ hex, opacity, onChange, class
                     <div className="relative w-full h-3 rounded-full overflow-hidden select-none touch-none" style={checkerStyle}>
                         <div
                             {...opacityDrag}
-                            ref={opacityDrag.ref}
                             className="absolute inset-0 rounded-full cursor-pointer"
                             style={{
                                 background: `linear-gradient(to right, transparent, #${currentHex})`,
