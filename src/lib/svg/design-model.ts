@@ -48,6 +48,23 @@ export interface DesignLegend {
   /** Row group from classifyRow(), as the editor has always computed it. */
   rowGroup: RowGroup | null
   keyId: string | null
+  /**
+   * The font the legend starts in instead of the theme's: a font for its
+   * script, when a language puts characters on it the theme font may not
+   * have (src/lib/keyboard/apply.ts). Its weight is the one nearest the
+   * theme's. A font override still wins.
+   */
+  font?: LegendFont
+  /** 'end': the text ends at its x instead of starting there (sub-legends sit against the key's right edge). */
+  textAnchor?: 'end'
+  /** 'sub': the key's sub-legend, from the Sub-legend setting. */
+  role?: 'sub'
+}
+
+export interface LegendFont {
+  family: string
+  /** The family's upright weights. */
+  weights: readonly number[]
 }
 
 export interface LegendSpan {
@@ -329,9 +346,10 @@ export function defaultParts(legends: DesignLegend[], icons: DesignIcon[], image
   ]
 }
 
-/** A key's name: its legends' text, or what it carries instead, with its size. */
+/** A key's name: its legends' text (not its sub-legend), or what it carries instead, with its size. */
 export function keyName(key: Pick<DesignKey, 'wUnits' | 'hUnits' | 'icons' | 'images'>, legends: DesignLegend[]): string {
-  if (legends.length > 0) return legends.map(l => l.text).join(' ')
+  const named = legends.filter(l => l.role !== 'sub' && l.text !== '')
+  if (named.length > 0) return named.map(l => l.text).join(' ')
   const size = `${unitText(key.wUnits)}${key.hUnits === 1 ? '' : ` × ${unitText(key.hUnits)}`}u`
   if (key.icons.length > 0) return `Icon key (${size})`
   return key.images.length > 0 ? `Picture key (${size})` : `Blank key (${size})`
@@ -367,7 +385,10 @@ export function buildDesignLayers(model: DesignModel): LayerNode[] {
       children: keys.map((key): LayerNode => {
         if (key.parts.length === 0) return { id: key.id, name: key.name, type: 'layer' }
         const children = [...key.parts].reverse().map((part): LayerNode => {
-          if (part.kind === 'legend') return { id: part.legend.id, name: part.legend.text, type: 'layer', kind: 'text' }
+          if (part.kind === 'legend') {
+            const text = part.legend.text === '' ? '(empty)' : part.legend.text
+            return { id: part.legend.id, name: part.legend.role === 'sub' ? `${text} · sub-legend` : text, type: 'layer', kind: 'text' }
+          }
           if (part.kind === 'image') return { id: part.image.id, name: part.image.name || 'Picture', type: 'layer', kind: 'image' }
           const n = key.icons.indexOf(part.icon) + 1
           return { id: part.icon.id, name: key.icons.length > 1 ? `Icon ${n}` : 'Icon', type: 'layer', kind: 'icon' }

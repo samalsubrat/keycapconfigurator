@@ -174,6 +174,16 @@ export function pathBox(d: string): Box {
         cubicTo(x1, y1, x2, y2, x, y)
         break
       }
+      case 'Q': {
+        // A quadratic curve is the cubic with control points 2/3 of the way to its one control point
+        // (TrueType glyph outlines are written this way).
+        const qx = ox + next(), qy = oy + next()
+        const x = ox + next(), y = oy + next()
+        cubicTo(cx + (2 / 3) * (qx - cx), cy + (2 / 3) * (qy - cy), x + (2 / 3) * (qx - x), y + (2 / 3) * (qy - y), x, y)
+        // A following S does not reflect a quadratic's control point.
+        lastCtrlX = lastCtrlY = null
+        break
+      }
       case 'Z':
         cx = startX; cy = startY
         lastCtrlX = lastCtrlY = null

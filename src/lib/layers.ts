@@ -3,6 +3,7 @@ import type { AddedLayer, ElementStyleOverride, KeyLayers, LayerEdits, PictureDa
 import { getLoadedFont } from '@/lib/fonts/font-store'
 import { loadPicture } from '@/lib/images/load-picture'
 import { MAX_DESIGN_PICTURE_BYTES, pictureBytes } from '@/lib/images/picture-data'
+import { applyKeyboard, DEFAULT_KEYBOARD, type KeyboardSettings } from '@/lib/keyboard/apply'
 import { alignGroups, measureGroups, type FontLookup } from '@/lib/legend-geometry'
 import {
   DEFAULT_ARTWORK_FILL, defaultParts, keyName, partId,
@@ -165,10 +166,12 @@ function composeKey(base: DesignModel, key: DesignKey, edits: KeyLayers): Compos
 const composedKeys = new WeakMap<KeyLayers, { base: DesignModel; baseKey: DesignKey; composed: ComposedKey }>()
 
 /**
- * The design as edited: the parsed artwork with each key's layer changes
- * applied. Returns `base` itself when there are none.
+ * The design as edited: the parsed artwork with the Language and Sub-legend
+ * settings applied (src/lib/keyboard/apply.ts), then each key's layer
+ * changes. Returns the artwork itself when there are none.
  */
-export function composeDesign(base: DesignModel, edits: LayerEdits): DesignModel {
+export function composeDesign(artwork: DesignModel, edits: LayerEdits, keyboard: KeyboardSettings = DEFAULT_KEYBOARD): DesignModel {
+  const base = applyKeyboard(artwork, keyboard)
   if (!base.keys.some(key => Object.hasOwn(edits, key.id))) return base
   const legendById = new Map(base.legendById)
   const iconById = new Map(base.iconById)

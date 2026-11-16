@@ -5,6 +5,7 @@ import {
   defaultTheme,
   type ElementOverrides, type ElementStyleOverride, type LayerEdits, type PageId, type SVGTheme,
 } from '@/app/types'
+import { DEFAULT_KEYBOARD, type KeyboardSettings } from '@/lib/keyboard/apply'
 import { DEFAULT_HIDDEN_LAYER_IDS } from '@/lib/svg/template-model'
 
 enablePatches()
@@ -15,6 +16,8 @@ export interface EditorDocument {
   overrides: ElementOverrides
   /** Layers added to, removed from or reordered on keys (src/lib/layers.ts). */
   layers: LayerEdits
+  /** The Language and Sub-legend settings (src/lib/keyboard/apply.ts). */
+  keyboard: KeyboardSettings
 }
 
 interface HistoryEntry {
@@ -59,7 +62,7 @@ export interface EditorState extends EditorDocument {
   /** Start from a saved design (autosave restore): replaces the document and clears history. */
   restoreDesign: (design: EditorDocument & { name: string }) => void
   /**
-   * The only way to change `theme`, `overrides` and `layers`. The recipe mutates a
+   * The only way to change `theme`, `overrides`, `layers` and `keyboard`. The recipe mutates a
    * draft; the change is recorded as one undo step. Edits that share a
    * `coalesceKey` and follow each other within COALESCE_WINDOW_MS merge into
    * the previous step. With `gesture`, they merge however long ago the
@@ -90,6 +93,8 @@ export interface EditorState extends EditorDocument {
   setOverride: (ids: string[], override: ElementStyleOverride) => void
   /** Merge `patch` into the theme, as one coalescable step per property set. */
   setTheme: (patch: Partial<SVGTheme>) => void
+  /** Change the Language or Sub-legend setting, as one undo step. */
+  setKeyboard: (patch: Partial<KeyboardSettings>) => void
 }
 
 export const COALESCE_WINDOW_MS = 500
@@ -97,7 +102,7 @@ export const DEFAULT_DESIGN_NAME = 'Keycap Configurator'
 const HISTORY_LIMIT = 200
 
 const documentOf = (state: EditorDocument): EditorDocument =>
-  ({ theme: state.theme, overrides: state.overrides, layers: state.layers })
+  ({ theme: state.theme, overrides: state.overrides, layers: state.layers, keyboard: state.keyboard })
 
 export interface EditorStoreOptions {
   /** Clock used for coalescing; injectable for tests. */
@@ -112,6 +117,7 @@ export function createEditorStore(options: EditorStoreOptions = {}): StoreApi<Ed
     theme: { ...defaultTheme },
     overrides: {},
     layers: {},
+    keyboard: { ...DEFAULT_KEYBOARD },
     selection: [],
     hiddenIds: [...DEFAULT_HIDDEN_LAYER_IDS],
     showKeycapUnits: false,
@@ -125,17 +131,18 @@ export function createEditorStore(options: EditorStoreOptions = {}): StoreApi<Ed
 
     setNotice: notice => set({ notice }),
 
-    importDesign: ({ name, theme, overrides, layers }) => {
+    importDesign: ({ name, theme, overrides, layers, keyboard }) => {
       get().applyPatch(draft => {
         draft.theme = theme
         draft.overrides = overrides
         draft.layers = layers
+        draft.keyboard = keyboard
       })
       set({ designName: name })
     },
 
-    restoreDesign: ({ name, theme, overrides, layers }) => {
-      set({ theme, overrides, layers, designName: name, history: { past: [], future: [] } })
+    restoreDesign: ({ name, theme, overrides, layers, keyboard }) => {
+      set({ theme, overrides, layers, keyboard, designName: name, history: { past: [], future: [] } })
     },
 
     applyPatch: (recipe, patchOptions) => {
@@ -249,6 +256,12 @@ export function createEditorStore(options: EditorStoreOptions = {}): StoreApi<Ed
         },
         { coalesceKey: `theme:${Object.keys(patch).sort().join('|')}` },
       )
+    },
+
+    setKeyboard: patch => {
+      get().applyPatch(draft => {
+        draft.keyboard = { ...draft.keyboard, ...patch }
+      })
     },
   }))
 }

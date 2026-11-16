@@ -113,6 +113,42 @@ describe('Layers panel and canvas selection', () => {
     expect(layers.getByText('Layers').closest('[data-layers-scroll]')).toBeNull()
   })
 
+  it('draws each keycap\'s top face, and shows or hides them all with their layer', async () => {
+    const { canvas, layers, row, cap } = await setup()
+    const group = canvas.querySelector('[data-layer="key-tops"]')
+    expect(group?.getAttribute('pointer-events')).toBe('none')
+    expect(group?.querySelectorAll('rect[data-key-top]')).toHaveLength(104)
+    const a = canvas.querySelector(`rect[data-key-top="${KEY_A}"]`)
+    expect(Number(a?.getAttribute('width'))).toBeCloseTo(32, 0)
+    expect(Number(a?.getAttribute('rx'))).toBeCloseTo(2.8, 1)
+    // The layer is listed first, above the rows.
+    const names = Array.from(document.querySelectorAll('[data-layers-scroll] span.truncate')).map(s => s.textContent)
+    expect(names[0]).toBe('Keycap tops')
+
+    // Clicking the layer keeps the selection; its eye hides and shows the tops (view state, not an undo step).
+    fireEvent.click(cap(KEY_A))
+    fireEvent.click(row('Keycap tops'))
+    expect(state().selection).toEqual([KEY_A])
+    fireEvent.mouseEnter(row('Keycap tops'))
+    const eye = row('Keycap tops').querySelector('span.ml-auto')
+    if (!eye) throw new Error('no visibility toggle')
+    fireEvent.click(eye)
+    expect(state().hiddenIds).toContain('design:key-tops')
+    expect(group).toHaveProperty('style.display', 'none')
+    expect(state().history.past).toHaveLength(0)
+    fireEvent.click(eye)
+    expect(group).toHaveProperty('style.display', '')
+    expect(layers.getByText('Keycap tops')).toBeDefined()
+  })
+
+  it('outlines the tops dark on light caps and light on dark ones', async () => {
+    const { canvas } = await setup()
+    const top = () => canvas.querySelector(`rect[data-key-top="${KEY_A}"]`)
+    expect(top()?.getAttribute('stroke')).toBe('#000000')
+    act(() => state().setOverride([KEY_A], { fill: '#202020' }))
+    expect(top()?.getAttribute('stroke')).toBe('#ffffff')
+  })
+
   it('hides a layer from the panel', async () => {
     const { canvas, row, cap } = await setup()
     fireEvent.click(cap(KEY_ESC))
@@ -250,6 +286,7 @@ describe('Saving designs', () => {
     theme: { ...defaultTheme, accentColor: '#1188aa' },
     overrides: { 'svg-text-31': { text: 'Ä' } },
     layers: {},
+    keyboard: { language: null, subLegend: null },
   }
 
   it('restores the autosaved design on load', async () => {

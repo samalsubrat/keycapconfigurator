@@ -6,6 +6,7 @@ import {
   rowToEntry, sortVariants, variantKey,
   type CatalogRow, type FontFamilyEntry, type FontStyle, type FontVariant,
 } from './catalog'
+import { rememberFontBytes } from './shaping'
 
 /**
  * Fonts available to the editor: the Google Fonts catalogue plus fonts the
@@ -132,6 +133,8 @@ function registerFace(family: string, weight: number, style: FontStyle, bytes: A
 function addLoaded(family: string, weight: number, style: FontStyle, font: Font, bytes: ArrayBuffer): void {
   const key = variantKey(family, weight, style)
   loaded.set(key, font)
+  // The same bytes shape complex scripts (shaping.ts).
+  rememberFontBytes(font, bytes)
   registerFace(family, weight, style, bytes)
   setStatus(key, 'ready')
 }

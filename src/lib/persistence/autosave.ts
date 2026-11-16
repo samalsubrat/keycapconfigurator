@@ -70,9 +70,9 @@ export function startAutosave(
 
   const write = () => {
     timer = null
-    const { designName, theme, overrides, layers } = store.getState()
+    const { designName, theme, overrides, layers, keyboard } = store.getState()
     try {
-      storage.setItem(AUTOSAVE_KEY, serializeDesign({ name: designName, theme, overrides, layers }))
+      storage.setItem(AUTOSAVE_KEY, serializeDesign({ name: designName, theme, overrides, layers, keyboard }))
       failed = false
     } catch {
       // Report once per run of failures, not on every edit.
@@ -85,7 +85,7 @@ export function startAutosave(
   const unsubscribe = store.subscribe((state, prev) => {
     if (
       state.theme === prev.theme && state.overrides === prev.overrides
-      && state.layers === prev.layers && state.designName === prev.designName
+      && state.layers === prev.layers && state.keyboard === prev.keyboard && state.designName === prev.designName
     ) return
     if (timer !== null) clearTimeout(timer)
     timer = setTimeout(write, delayMs)

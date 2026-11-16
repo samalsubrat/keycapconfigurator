@@ -6,6 +6,8 @@ import { DESIGN_PREFIX, partId, type DesignIcon, type DesignImage, type DesignKe
 import { useIcon } from '@/lib/icons/lucide'
 import { iconBox, iconFill, iconName, iconTransform, imageTransform, lucidePlacement } from '@/lib/selection'
 import { LUCIDE_PRESENTATION, LucideShapes } from './LucideShapes'
+import { SCREEN_STROKE_1, SCREEN_STROKE_2 } from './screen-strokes'
+import type { KeyTop } from '@/lib/svg/key-tops'
 import { useEditorStore } from '@/store/editor-store'
 import LegendView from './LegendView'
 import SvgNodeView from './SvgNodeView'
@@ -13,11 +15,42 @@ import SvgNodeView from './SvgNodeView'
 // Per-key components. Each subscribes to its own slice of the store, so an
 // edit re-renders only the keys it touches.
 
+/** The colour a key cap is drawn with: its override, else its theme colour, else the file's. */
+const useCapFill = (keyModel: DesignKey): string => useEditorStore(
+  s => s.overrides[keyModel.id]?.fill ?? (keyModel.themeColor ? s.theme[keyModel.themeColor] : keyModel.fill),
+)
+
+/** Whether a #rrggbb (or #rgb) colour is dark (relative luminance below one half). */
+export function isDark(colour: string): boolean {
+  const hex = colour.replace('#', '')
+  const full = hex.length === 3 ? hex.split('').map(ch => ch + ch).join('') : hex
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) return false
+  const [r, g, b] = [0, 2, 4].map(i => parseInt(full.slice(i, i + 2), 16) / 255)
+    .map(c => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b < 0.5
+}
+
+/**
+ * The top face of a keycap (key-tops.ts): a rounded outline, light on a dark
+ * cap and dark on a light one, with a faint tint, so it shows on any colour.
+ */
+export const KeyTopOutline = memo(function KeyTopOutline({ keyModel, top }: { keyModel: DesignKey; top: KeyTop }) {
+  const ink = isDark(useCapFill(keyModel)) ? '#ffffff' : '#000000'
+  const { x, y, w, h } = top.box
+  return (
+    <rect
+      data-key-top={keyModel.id}
+      x={x} y={y} width={w} height={h} rx={top.r}
+      fill={ink} fillOpacity={0.05}
+      className={SCREEN_STROKE_1}
+      stroke={ink} strokeOpacity={0.3} strokeWidth={1} vectorEffect="non-scaling-stroke"
+    />
+  )
+})
+
 /** The keycap shape, filled with its override, theme or file colour. */
 export const KeyCap = memo(function KeyCap({ keyModel }: { keyModel: DesignKey }) {
-  const fill = useEditorStore(
-    s => s.overrides[keyModel.id]?.fill ?? (keyModel.themeColor ? s.theme[keyModel.themeColor] : keyModel.fill),
-  )
+  const fill = useCapFill(keyModel)
   return (
     <path
       data-key-id={keyModel.id}
@@ -79,6 +112,7 @@ export const IconView = memo(function IconView({ icon, keyModel, showSelection }
         <rect
           data-outline-for={icon.id}
           x={x - 2} y={y - 2} width={w + 4} height={h + 4}
+          className={SCREEN_STROKE_2}
           rx={3} fill="none" stroke="#3b82f6" strokeWidth={2} vectorEffect="non-scaling-stroke" pointerEvents="none"
         />
       )}
@@ -121,6 +155,7 @@ export const ImageView = memo(function ImageView({ image, keyModel, clipId, show
           data-outline-for={image.id}
           transform={transform}
           x={x} y={y} width={w} height={h}
+          className={SCREEN_STROKE_2}
           fill="none" stroke="#3b82f6" strokeWidth={2} vectorEffect="non-scaling-stroke" pointerEvents="none"
         />
       )}

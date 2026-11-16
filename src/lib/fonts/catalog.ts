@@ -19,10 +19,16 @@ export interface FontFamilyEntry {
   category?: string
   /** Every weight/style the family actually has, sorted. */
   variants: FontVariant[]
+  /** The Google Fonts subsets (scripts) the family covers, such as "latin" or "devanagari"; absent when unknown (uploads). */
+  subsets?: string[]
 }
 
-/** Compact form sent by /api/fonts: [family, category, variant codes such as "400", "700i"]. */
-export type CatalogRow = [string, string, string[]]
+/**
+ * Compact form sent by /api/fonts: [family, category, variant codes such as
+ * "400", "700i", subsets such as "latin", "devanagari"]. Rows from before
+ * subsets were sent have no fourth element.
+ */
+export type CatalogRow = [string, string, string[], string[]?]
 
 export function variantKey(family: string, weight: number, style: FontStyle): string {
   return `${family}|${weight}|${style}`
@@ -43,12 +49,23 @@ export function variantCode(variant: FontVariant): string {
   return `${variant.weight}${variant.style === 'italic' ? 'i' : ''}`
 }
 
-export function rowToEntry([family, category, codes]: CatalogRow): FontFamilyEntry {
+export function rowToEntry([family, category, codes, subsets]: CatalogRow): FontFamilyEntry {
   const variants = codes.flatMap(code => {
     const v = parseVariantCode(code)
     return v ? [v] : []
   })
-  return { family, source: 'google', category, variants: sortVariants(variants) }
+  const entry: FontFamilyEntry = { family, source: 'google', category, variants: sortVariants(variants) }
+  if (subsets) entry.subsets = subsets
+  return entry
+}
+
+/**
+ * Whether a family can draw text that needs these subsets. A family whose
+ * subsets are unknown (an upload) counts as able: the export still checks
+ * every glyph.
+ */
+export function coversSubsets(entry: FontFamilyEntry, subsets: readonly string[]): boolean {
+  return entry.subsets === undefined || subsets.every(subset => entry.subsets?.includes(subset))
 }
 
 /**
@@ -70,7 +87,10 @@ export function parseGoogleMetadata(text: string): CatalogRow[] {
     const category = 'category' in item && typeof item.category === 'string' ? item.category : ''
     const fonts = 'fonts' in item && typeof item.fonts === 'object' && item.fonts !== null ? Object.keys(item.fonts) : []
     const codes = fonts.filter(code => parseVariantCode(code) !== null)
-    if (family && codes.length > 0) rows.push([family, category, codes])
+    const subsets = 'subsets' in item && Array.isArray(item.subsets)
+      ? item.subsets.filter((s: unknown): s is string => typeof s === 'string' && s !== 'menu')
+      : []
+    if (family && codes.length > 0) rows.push([family, category, codes, subsets])
   }
   return rows.sort((a, b) => a[0].localeCompare(b[0]))
 }

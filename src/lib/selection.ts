@@ -1,4 +1,5 @@
 import type { ElementOverrides, ElementStyleOverride, SVGTheme } from '@/app/types'
+import { legendFontSpec } from './fonts/legend-outline'
 import type { DesignIcon, DesignImage, DesignKey, DesignLegend, DesignModel } from './svg/design-model'
 import { centreOf, type Box, type Point } from './svg/geometry'
 
@@ -91,13 +92,14 @@ export interface LegendStyle {
 export const DEFAULT_LEGEND_FILL = '#000000'
 
 export function legendStyle(legend: DesignLegend, override: ElementStyleOverride | undefined, theme: SVGTheme): LegendStyle {
+  const font = legendFontSpec(legend, override, theme)
   return {
     fill: override?.fill ?? legend.classFill ?? DEFAULT_LEGEND_FILL,
     opacity: override?.opacity ?? 100,
-    fontFamily: override?.fontFamily ?? theme.fontFamily,
-    fontWeight: override?.fontWeight ?? theme.fontWeight,
-    fontSize: override?.fontSize ?? legend.fontSize,
-    fontStyle: override?.fontStyle ?? 'normal',
+    fontFamily: font.family,
+    fontWeight: font.weight,
+    fontSize: font.size,
+    fontStyle: font.style,
     x: legend.anchor.x + (override?.dx ?? 0),
     y: legend.anchor.y + (override?.dy ?? 0),
     rotation: override?.rotation ?? 0,

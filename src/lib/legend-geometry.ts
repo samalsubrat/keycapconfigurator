@@ -1,7 +1,8 @@
 import type { Font } from 'opentype.js'
 import type { ElementOverrides, ElementStyleOverride, SVGTheme } from '@/app/types'
 import type { FontStyle } from '@/lib/fonts/catalog'
-import { legendFontSpec, legendLocalBox } from '@/lib/fonts/legend-outline'
+import { legendFontSpec, legendLocalBox, legendRuns, runsNeedShaping } from '@/lib/fonts/legend-outline'
+import { shaperReady } from '@/lib/fonts/shaping'
 import { iconBox, iconOrigin } from '@/lib/selection'
 import type { DesignIcon, DesignImage, DesignKey, DesignLegend, DesignModel } from '@/lib/svg/design-model'
 import type { Box, Point } from '@/lib/svg/geometry'
@@ -90,6 +91,8 @@ export function measureGroups(groups: ArtworkGroup[], overrides: ElementOverride
       if (spec.size === null) continue
       const font = fontOf(spec.family, spec.weight, spec.style)
       if (!font) return { ok: false, reason: 'loading' }
+      // Text that needs shaping waits for the shaper (the caller starts it with ensureShaper).
+      if (!shaperReady() && runsNeedShaping(legendRuns(legend, override))) return { ok: false, reason: 'loading' }
       const local = legendLocalBox(font, legend, override, spec.size)
       members.push({ id: legend.id, kind: 'legend', origin: legend.origin, override, size: spec.size, box: local && placedBox(legend.origin, override, local) })
     }

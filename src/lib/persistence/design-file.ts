@@ -1,6 +1,9 @@
 import type { AddedLayer, ElementOverrides, ElementStyleOverride, KeyLayers, LayerEdits, SVGTheme } from '@/app/types'
 import { isIconName } from '@/lib/icons/lucide'
 import { MAX_DESIGN_PICTURE_BYTES, pictureBytes, pictureProblem } from '@/lib/images/picture-data'
+import { DEFAULT_KEYBOARD, keyOfSubLegend, subLegendId, type KeyboardSettings } from '@/lib/keyboard/apply'
+import { positionOfKey } from '@/lib/keyboard/board'
+import { layoutById } from '@/lib/keyboard/layouts'
 import { composeDesign, MAX_ADDED_LAYERS, parseAddedId, pictureLayer } from '@/lib/layers'
 import type { DesignModel } from '@/lib/svg/design-model'
 
@@ -10,48 +13,56 @@ import type { DesignModel } from '@/lib/svg/design-model'
  * a restored session can never disagree.
  *
  * Only the document is saved (name, theme, overrides, layer changes with
- * their pictures). Selection, hidden layers, the active page and undo history
- * are view state and stay out.
+ * their pictures, Language and Sub-legend). Selection, hidden layers, the
+ * active page and undo history are view state and stay out.
  *
- * Versions: 1 had no `layers`; 2 added it.
+ * Versions: 1 had no `layers`; 2 added it; 3 added `keyboard`.
  */
 
 export const DESIGN_FILE_FORMAT = 'keycap-configurator.design'
 /** Bump when the shape changes, and add a step to `migrate`. */
-export const DESIGN_FILE_VERSION = 2
+export const DESIGN_FILE_VERSION = 3
 
 export interface SavedDesign {
   name: string
   theme: SVGTheme
   overrides: ElementOverrides
   layers: LayerEdits
+  keyboard: KeyboardSettings
 }
 
-interface DesignFileV2 extends SavedDesign {
+interface DesignFileV3 extends SavedDesign {
   format: typeof DESIGN_FILE_FORMAT
-  version: 2
+  version: 3
 }
 
 export type ElementKind = 'key' | 'legend' | 'icon' | 'image'
 /** What an override id refers to in a design, or null if it is not there. */
 export type ElementKindOf = (id: string) => ElementKind | null
 
+/**
+ * The kind of each id in a design. A key's sub-legend id counts as a legend
+ * even while the Sub-legend setting is off, so its edits survive switching
+ * sub-legends off and on.
+ */
 export function elementKindOf(model: DesignModel): ElementKindOf {
   return id => model.keyById.has(id) ? 'key'
     : model.legendById.has(id) ? 'legend'
       : model.iconById.has(id) ? 'icon'
         : model.imageById.has(id) ? 'image'
-          : null
+          : keyOfSubLegend(id) !== null && model.keyById.has(keyOfSubLegend(id) ?? '') ? 'legend'
+            : null
 }
 
 export function serializeDesign(design: SavedDesign): string {
-  const file: DesignFileV2 = {
+  const file: DesignFileV3 = {
     format: DESIGN_FILE_FORMAT,
-    version: DESIGN_FILE_VERSION,
+    version: 3,
     name: design.name,
     theme: design.theme,
     overrides: design.overrides,
     layers: design.layers,
+    keyboard: design.keyboard,
   }
   return JSON.stringify(file, null, 2)
 }
@@ -130,6 +141,12 @@ function migrate(file: Record<string, unknown>, version: number): Record<string,
     if (Object.hasOwn(current, 'layers')) throw new Invalid('unknown field "layers"')
     current = { ...current, version: 2, layers: {} }
     v = 2
+  }
+  if (v === 2) {
+    // Version 2 had no Language or Sub-legend: the artwork's own legends, no sub-legends.
+    if (Object.hasOwn(current, 'keyboard')) throw new Invalid('unknown field "keyboard"')
+    current = { ...current, version: 3, keyboard: { ...DEFAULT_KEYBOARD } }
+    v = 3
   }
   if (v === DESIGN_FILE_VERSION) return current
   throw new Invalid(`no migration from version ${version}`)
@@ -244,7 +261,8 @@ function readLayers(value: unknown, base: DesignModel): { layers: LayerEdits; dr
       if (added.length > 0) entry.added = added
     }
 
-    const own = new Set([...key.legendIds, ...key.icons.map(icon => icon.id)])
+    // A key that types a character may have its sub-legend removed, whatever the Sub-legend setting.
+    const own = new Set([...key.legendIds, ...key.icons.map(icon => icon.id), ...(positionOfKey(key.id) ? [subLegendId(key.id)] : [])])
     if (raw.removed !== undefined) {
       const removed: string[] = []
       for (const id of readIds(raw.removed, `${where}.removed`)) {
@@ -268,14 +286,38 @@ function readLayers(value: unknown, base: DesignModel): { layers: LayerEdits; dr
   return { layers, droppedIds }
 }
 
+const MAX_LAYOUT_ID = 100
+
+/**
+ * The Language and Sub-legend settings. A layout this version of the app
+ * does not have is switched off and listed with the left-out ids.
+ */
+function readKeyboard(value: unknown): { keyboard: KeyboardSettings; droppedIds: string[] } {
+  if (!isRecord(value)) throw new Invalid('"keyboard" must be an object')
+  for (const name of Object.keys(value)) {
+    if (name !== 'language' && name !== 'subLegend') throw new Invalid(`keyboard has an unknown field "${name}"`)
+  }
+  const droppedIds: string[] = []
+  const read = (name: 'language' | 'subLegend'): string | null => {
+    const v = value[name]
+    if (v === null) return null
+    if (typeof v !== 'string' || v === '' || v.length > MAX_LAYOUT_ID) throw new Invalid(`keyboard.${name} must be a layout id or null`)
+    if (layoutById(v)) return v
+    droppedIds.push(v)
+    return null
+  }
+  return { keyboard: { language: read('language'), subLegend: read('subLegend') }, droppedIds }
+}
+
 /**
  * Read a saved design, checking every value. A file that is not a design,
  * comes from a newer version, or has a malformed value is refused as a whole
  * (nothing is half-applied). Overrides for elements the current artwork does
  * not have are left out and listed, so a design survives artwork changes.
  *
- * `base` is the parsed artwork. The file's own layer changes are applied to
- * it first, so overrides of added layers are checked like any other.
+ * `base` is the parsed artwork. The file's own Language, Sub-legend and
+ * layer changes are applied to it first, so overrides of added layers and
+ * sub-legends are checked like any other.
  */
 export function parseDesign(text: string, base: DesignModel): ParseResult {
   let data: unknown
@@ -297,14 +339,19 @@ export function parseDesign(text: string, base: DesignModel): ParseResult {
   try {
     const file = migrate(data, version)
     for (const name of Object.keys(file)) {
-      if (!['format', 'version', 'name', 'theme', 'overrides', 'layers'].includes(name)) throw new Invalid(`unknown field "${name}"`)
+      if (!['format', 'version', 'name', 'theme', 'overrides', 'layers', 'keyboard'].includes(name)) throw new Invalid(`unknown field "${name}"`)
     }
     const name = file.name
     if (typeof name !== 'string' || name.length > MAX_NAME) throw new Invalid('"name" must be text')
     const theme = readTheme(file.theme)
+    const keyboard = readKeyboard(file.keyboard)
     const read = readLayers(file.layers, base)
-    const { overrides, droppedIds } = readOverrides(file.overrides, elementKindOf(composeDesign(base, read.layers)))
-    return { ok: true, design: { name, theme, overrides, layers: read.layers }, droppedIds: [...read.droppedIds, ...droppedIds] }
+    const { overrides, droppedIds } = readOverrides(file.overrides, elementKindOf(composeDesign(base, read.layers, keyboard.keyboard)))
+    return {
+      ok: true,
+      design: { name, theme, overrides, layers: read.layers, keyboard: keyboard.keyboard },
+      droppedIds: [...keyboard.droppedIds, ...read.droppedIds, ...droppedIds],
+    }
   } catch (err) {
     return { ok: false, error: `The design file is invalid: ${err instanceof Error ? err.message : String(err)}.` }
   }

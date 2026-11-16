@@ -55,8 +55,8 @@ const DesignFileControls = ({ design }: { design: DesignModel | null }) => {
   const setNotice = useEditorStore(s => s.setNotice)
 
   const save = () => {
-    const { designName, theme, overrides, layers } = editorStore.getState()
-    download(serializeDesign({ name: designName, theme, overrides, layers }), designFileName(designName))
+    const { designName, theme, overrides, layers, keyboard } = editorStore.getState()
+    download(serializeDesign({ name: designName, theme, overrides, layers, keyboard }), designFileName(designName))
   }
 
   const onFile = (e: React.ChangeEvent<HTMLInputElement>) => {

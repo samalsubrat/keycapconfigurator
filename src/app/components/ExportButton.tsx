@@ -3,7 +3,8 @@
 import React, { useState } from 'react'
 import { Download } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { ExportError, exportTemplateSvg, fontsNeeded, iconsNeeded } from '@/lib/export/export-template'
+import { ExportError, exportTemplateSvg, fontsNeeded, iconsNeeded, shapingNeeded } from '@/lib/export/export-template'
+import { ensureShaper } from '@/lib/fonts/shaping'
 import { ensureFont, getLoadedFont } from '@/lib/fonts/font-store'
 import { ensureIcon, getLoadedIcon } from '@/lib/icons/lucide'
 import { composeDesign } from '@/lib/layers'
@@ -32,12 +33,12 @@ const ExportButton = ({ models, sheet }: { models: SvgModels; sheet: SheetId }) 
     setBusy(true)
     setProblems([])
     try {
-      const { overrides, theme, layers, hiddenIds } = editorStore.getState()
+      const { overrides, theme, layers, keyboard, hiddenIds } = editorStore.getState()
       const input = {
         source: models.templateSources[sheet],
         template: models.templates[sheet],
-        // The document as it is now: the artwork with its layer changes.
-        design: composeDesign(models.design, layers),
+        // The document as it is now: the artwork with its language, sub-legends and layer changes.
+        design: composeDesign(models.design, layers, keyboard),
         slotMap,
         overrides,
         theme,
@@ -48,6 +49,8 @@ const ExportButton = ({ models, sheet }: { models: SvgModels; sheet: SheetId }) 
       const results = await Promise.allSettled([
         ...fontsNeeded(input).map(f => ensureFont(f.family, f.weight, f.style)),
         ...iconsNeeded(input).map(name => ensureIcon(name)),
+        // Text in scripts that need shaping (Indic, Arabic, Thai, …) is outlined with HarfBuzz.
+        ...(shapingNeeded(input) ? [ensureShaper()] : []),
       ])
       const failed = results.flatMap(r => (r.status === 'rejected' ? [r.reason instanceof Error ? r.reason.message : String(r.reason)] : []))
       if (failed.length > 0) {

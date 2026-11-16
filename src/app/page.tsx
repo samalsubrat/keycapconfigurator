@@ -11,6 +11,7 @@ import { composeDesign } from "@/lib/layers";
 import { keyOfSlot, slotMap } from "@/lib/slot-map";
 import { resolveSelection } from "@/lib/selection";
 import { buildDesignLayers, type DesignModel } from "@/lib/svg/design-model";
+import { KEY_TOPS_LAYER_ID, keyTops } from "@/lib/svg/key-tops";
 import { buildTemplateLayers, sheetOfPage } from "@/lib/svg/template-model";
 import { useSvgModels } from "@/lib/svg/use-svg-models";
 import { editorStore, useEditorStore } from "@/store/editor-store";
@@ -26,17 +27,22 @@ export default function Home() {
   const activePage = useEditorStore(s => s.activePage);
   const selection = useEditorStore(s => s.selection);
   const layerEdits = useEditorStore(s => s.layers);
+  const keyboard = useEditorStore(s => s.keyboard);
   const sheet = sheetOfPage(activePage);
 
   // The artwork as parsed, and the design as edited: the artwork with the
   // layers the user added, removed or reordered (see src/lib/layers.ts).
   const artwork = models?.design ?? null;
-  const design = useMemo(() => (artwork ? composeDesign(artwork, layerEdits) : null), [artwork, layerEdits]);
+  const design = useMemo(() => (artwork ? composeDesign(artwork, layerEdits, keyboard) : null), [artwork, layerEdits, keyboard]);
+  // Each keycap's top face, from the templates (the key shapes never change, so once per load).
+  const tops = useMemo(() => (models ? keyTops(models.design, models.templates, slotMap) : null), [models]);
 
   // The Layers panel is derived from the active page's SVG, so it is page-scoped.
   const layers = useMemo(() => {
     if (!models || !design) return [];
-    return sheet ? buildTemplateLayers(models.templates[sheet]) : buildDesignLayers(design);
+    if (sheet) return buildTemplateLayers(models.templates[sheet]);
+    // The keycap tops are a guide: one layer, first, to show or hide them all.
+    return [{ id: KEY_TOPS_LAYER_ID, name: 'Keycap tops', type: 'layer' as const }, ...buildDesignLayers(design)];
   }, [models, design, sheet]);
 
   // Layers that stand for the current selection: the design ids themselves on
@@ -54,7 +60,10 @@ export default function Home() {
     if (!models || !design) return;
     const { select } = editorStore.getState();
     if (!sheet) {
-      select(ids.flatMap(id => designIdsOfLayer(design, id)));
+      const designIds = ids.flatMap(id => designIdsOfLayer(design, id));
+      // A guide layer (the keycap tops) selects nothing, and leaves the selection as it is.
+      if (ids.length > 0 && designIds.length === 0) return;
+      select(designIds);
       return;
     }
     // Template pages are read-only: picking a slot selects the design key
@@ -87,7 +96,7 @@ export default function Home() {
   return (
     <div className="flex h-screen overflow-hidden">
       <LeftBar layers={layers} layerSelection={layerSelection} onLayerSelect={handleLayerSelect} design={design} artwork={artwork} />
-      <MainArea models={models} design={design} error={error} />
+      <MainArea models={models} design={design} tops={tops} error={error} />
       <RightBar design={design} />
     </div>
   );

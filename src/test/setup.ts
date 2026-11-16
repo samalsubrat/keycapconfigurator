@@ -1,6 +1,7 @@
 import { cleanup } from '@testing-library/react'
 import { afterEach, beforeAll } from 'vitest'
 import { resetFonts, setFontFetcher } from '@/lib/fonts/font-store'
+import { setShaperLoader } from '@/lib/fonts/shaping'
 import { installFixtureFonts } from './fixture-font'
 
 beforeAll(() => {
@@ -8,6 +9,8 @@ beforeAll(() => {
   setFontFetcher(null)
   resetFonts()
   installFixtureFonts()
+  // The browser loads HarfBuzz from public/vendor; tests load the package.
+  setShaperLoader(() => import('harfbuzzjs'))
 })
 
 afterEach(() => {

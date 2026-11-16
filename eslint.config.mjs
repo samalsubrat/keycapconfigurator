@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Third-party files served as they are (copied from node_modules, see src/lib/fonts/shaping.ts).
+    "public/vendor/**",
   ]),
 ]);
 

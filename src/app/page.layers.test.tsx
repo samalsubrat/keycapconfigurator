@@ -211,6 +211,7 @@ describe('saving designs with layers', () => {
         removed: ['svg-text-31'],
       },
     },
+    keyboard: { language: null, subLegend: null },
   }
 
   it('restores autosaved layers and pictures on load', async () => {

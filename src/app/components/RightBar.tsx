@@ -16,7 +16,11 @@ import {
   ComboboxList,
 } from "@/components/ui/combobox"
 import { hasVariant, nearestVariant, variantKey, type FontStyle } from '@/lib/fonts/catalog'
+import { coversSubsets } from '@/lib/fonts/catalog'
 import { addFontFiles, familyVariants, getLoadedFont, useFontStore } from '@/lib/fonts/font-store'
+import { legendRuns, runsNeedShaping } from '@/lib/fonts/legend-outline'
+import { scriptsOf, subsetOfScript } from '@/lib/fonts/scripts'
+import { useShaper } from '@/lib/fonts/shaping'
 import { legendFontSpec } from '@/lib/fonts/legend-outline'
 import { PICTURE_ACCEPT } from '@/lib/images/load-picture'
 import { addPictureFile, replacePictureFile } from '@/lib/layers'
@@ -166,6 +170,8 @@ const RightBar = ({ design }: RightBarProps) => {
   const uploadedFonts = useFontStore(s => s.uploaded)
 
   const [constrain, setConstrain] = useState(true)
+  /** Show every font, not only those that cover the selected text's scripts. */
+  const [allFonts, setAllFonts] = useState(false)
   const [uploadMessage, setUploadMessage] = useState<string | null>(null)
   const uploadRef = useRef<HTMLInputElement>(null)
   const pictureRef = useRef<HTMLInputElement>(null)
@@ -195,15 +201,19 @@ const RightBar = ({ design }: RightBarProps) => {
     () => (design ? groupArtwork(design, legends, selectedIcons, selectedImages) : []),
     [design, legends, selectedIcons, selectedImages],
   )
+  // Text in scripts such as Devanagari is measured with the text shaper, loaded when first needed.
+  const needsShaper = legends.some(l => runsNeedShaping(legendRuns(l, overrides[l.id])))
+  const shaper = useShaper(needsShaper)
   const measured = useMemo(
     () => measureGroups(groups, overrides, theme, getLoadedFont),
-    // fontStatus changes when a font finishes loading.
+    // fontStatus changes when a font finishes loading, shaper.ready when the shaper does.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [groups, overrides, theme, fontStatus],
+    [groups, overrides, theme, fontStatus, shaper.ready],
   )
   const metrics = measured.ok ? measured.groups : []
   const canMeasure = hasArtwork && measured.ok
   const geometryHint = !hasArtwork ? undefined
+    : needsShaper && shaper.error ? shaper.error
     : !measured.ok && measured.reason === 'loading' ? 'Loading font…'
       : !measured.ok ? 'Nothing to measure (empty legend)'
         : undefined
@@ -298,10 +308,18 @@ const RightBar = ({ design }: RightBarProps) => {
   const variants = hasLegends && !fontFamily.mixed
     ? familyVariants(shownFamily, googleFonts, uploadedFonts)
     : null
+  // Scripts of the selected text other than Latin: the font list offers the fonts that cover them.
+  const textScripts = useMemo(() => {
+    const scripts = new Set(legends.flatMap(l => scriptsOf(overrides[l.id]?.text ?? l.text)))
+    scripts.delete('Latin')
+    return [...scripts]
+  }, [legends, overrides])
+  const neededSubsets = useMemo(() => [...new Set(textScripts.map(subsetOfScript))], [textScripts])
+  const filterFonts = neededSubsets.length > 0 && !allFonts
   const familyNames = useMemo(() => {
-    const names = [...uploadedFonts.map(e => e.family), ...googleFonts.map(e => e.family)]
-    return [...new Set(names)]
-  }, [uploadedFonts, googleFonts])
+    const entries = [...uploadedFonts, ...googleFonts].filter(e => !filterFonts || coversSubsets(e, neededSubsets))
+    return [...new Set(entries.map(e => e.family))]
+  }, [uploadedFonts, googleFonts, filterFonts, neededSubsets])
   const familyItems = !fontFamily.mixed && fontFamily.value !== undefined && !familyNames.includes(fontFamily.value)
     ? [fontFamily.value, ...familyNames]
     : familyNames
@@ -568,6 +586,16 @@ const RightBar = ({ design }: RightBarProps) => {
                 </ComboboxList>
               </ComboboxContent>
             </Combobox>
+            {neededSubsets.length > 0 && catalogStatus === 'ready' && (
+              <p className='text-xs text-muted-foreground' data-testid="font-script-filter">
+                {filterFonts
+                  ? `${familyNames.length} font${familyNames.length === 1 ? '' : 's'} with ${textScripts.map(s => s.replace(/_/g, ' ')).join(' and ')}. `
+                  : 'All fonts. '}
+                <button type='button' className='underline cursor-pointer' onClick={() => setAllFonts(v => !v)}>
+                  {filterFonts ? 'Show all fonts' : 'Only fonts for this text'}
+                </button>
+              </p>
+            )}
             {catalogStatus === 'loading' && <p className='text-xs text-muted-foreground'>Loading Google Fonts…</p>}
             {catalogStatus === 'error' && <p className='text-xs text-destructive'>Google Fonts unavailable ({catalogError}). Uploaded fonts still work.</p>}
             {uploadMessage && <p className='text-xs text-muted-foreground' data-testid="upload-message">{uploadMessage}</p>}

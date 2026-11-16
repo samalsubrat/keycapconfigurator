@@ -1,7 +1,7 @@
 import type { LayerNode, PageId } from '@/app/types'
 import { namespaceCss, parseStyles, styleOf, styleText } from './css'
-import { centreOf, cluster, elementBox, type Box } from './geometry'
-import { findById, type SvgNode } from './tree'
+import { centreOf, cluster, contains, elementBox, grow, type Box } from './geometry'
+import { descendants, findById, type SvgNode } from './tree'
 
 export type SheetId = 'R1-R2' | 'R3-R4'
 export const SHEET_IDS: readonly SheetId[] = ['R1-R2', 'R3-R4']
@@ -91,6 +91,18 @@ export interface TemplateSlot {
   strokeWidth: number
   /** Label drawn under the slot (transcribed, see SLOT_LABELS). */
   label: string
+  /**
+   * The keycap's top face as the sheet's grid draws it around the slot: a
+   * rounded rectangle, w × h with corner radius r, in the sheet's units and
+   * orientation. Null if the grid draws none for this slot.
+   */
+  top: KeyTopShape | null
+}
+
+export interface KeyTopShape {
+  w: number
+  h: number
+  r: number
 }
 
 export interface TemplateModel {
@@ -127,8 +139,11 @@ export function buildTemplateModel(root: SvgNode, sheet: SheetId): TemplateModel
       fill: styleOf(styles, node, 'fill') ?? '',
       strokeWidth: parseFloat(styleOf(styles, node, 'stroke-width') ?? '0'),
       label: '',
+      top: null,
     })
   })
+  const tops = topFaces(group(config.grid), slots)
+  for (const slot of slots) slot.top = tops.get(slot) ?? null
 
   const bands = cluster(slots, slot => centreOf(slot.box).y, 20)
   const labels = SLOT_LABELS[sheet]
@@ -159,6 +174,36 @@ export function buildTemplateModel(root: SvgNode, sheet: SheetId): TemplateModel
     slots: ordered,
     slotById: new Map(ordered.map(slot => [slot.id, slot])),
   }
+}
+
+const round2 = (n: number): number => Math.round(n * 100) / 100
+
+/**
+ * The top face of each slot's keycap, read from the sheet's grid. Around every
+ * slot the grid draws the cap's top as a rounded rectangle: four long straight
+ * lines (plus short ones and arcs for the corners) outside the guides inside
+ * it. Its outermost long lines are the rectangle's sides; the radius is how
+ * far the top side starts in from the left one.
+ */
+function topFaces(grid: SvgNode, slots: TemplateSlot[]): Map<TemplateSlot, KeyTopShape> {
+  const lines = descendants(grid).flatMap(node => {
+    const box = node.tag === 'line' ? elementBox(node) : null
+    return box ? [box] : []
+  })
+  const out = new Map<TemplateSlot, KeyTopShape>()
+  for (const slot of slots) {
+    const area = grow(slot.box, slot.strokeWidth / 2)
+    const inside = lines.filter(b => contains(area, b.x + b.w / 2, b.y + b.h / 2))
+    const vertical = inside.filter(b => b.w < 0.01 && b.h > 15)
+    const horizontal = inside.filter(b => b.h < 0.01 && b.w > 15)
+    if (vertical.length < 2 || horizontal.length < 2) continue
+    const x1 = Math.min(...vertical.map(b => b.x)), x2 = Math.max(...vertical.map(b => b.x))
+    const y1 = Math.min(...horizontal.map(b => b.y)), y2 = Math.max(...horizontal.map(b => b.y))
+    const topStart = Math.min(...horizontal.filter(b => Math.abs(b.y - y1) < 0.01).map(b => b.x))
+    const leftStart = Math.min(...vertical.filter(b => Math.abs(b.x - x1) < 0.01).map(b => b.y))
+    out.set(slot, { w: round2(x2 - x1), h: round2(y2 - y1), r: round2(Math.max(0, Math.min(topStart - x1, leftStart - y1))) })
+  }
+  return out
 }
 
 /** Layer id of a top-level template group. */

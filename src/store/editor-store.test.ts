@@ -202,6 +202,7 @@ describe('editor store design documents', () => {
     theme: { ...defaultTheme, accentColor: '#1188aa' },
     overrides: { 'svg-text-31': { text: 'Ä' } },
     layers: {},
+    keyboard: { language: null, subLegend: null },
   }
 
   it('opens a design as one undo step, keeping the name across undo', () => {

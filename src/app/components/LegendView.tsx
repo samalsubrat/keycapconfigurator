@@ -4,8 +4,10 @@ import React, { memo, useLayoutEffect, useRef } from 'react'
 import { namespaceClass } from '@/lib/svg/css'
 import { DESIGN_PREFIX, type DesignKey, type DesignLegend } from '@/lib/svg/design-model'
 import { useFont } from '@/lib/fonts/font-store'
+import { legendFontSpec } from '@/lib/fonts/legend-outline'
 import { cssFontFamily, legendTransform } from '@/lib/selection'
 import { useEditorStore } from '@/store/editor-store'
+import { SCREEN_STROKE_2 } from './screen-strokes'
 
 const OUTLINE_PAD = 4
 
@@ -50,15 +52,17 @@ const LegendView = memo(function LegendView({ legend, keyModel, showSelection }:
   })
 
   const transform = legendTransform(legend, keyModel, override)
-  const family = override?.fontFamily ?? themeFamily
-  const weight = override?.fontWeight ?? themeWeight
+  // The theme's font, or the font of the legend's language (a script font), or its override.
+  const { family, weight, style: fontStyle } = legendFontSpec(legend, override, { fontFamily: themeFamily, fontWeight: themeWeight })
   // Load the exact font file this legend uses, so the screen matches the export.
-  useFont(family, weight, override?.fontStyle ?? 'normal')
+  useFont(family, weight, fontStyle)
 
   const style: React.CSSProperties = {
     fontFamily: cssFontFamily(family),
     fontWeight: weight,
   }
+  // A sub-legend ends at its x (against the key's right edge).
+  if (legend.textAnchor === 'end') style.textAnchor = 'end'
   if (override?.fontSize !== undefined) style.fontSize = `${override.fontSize}px`
   // A legend added in the editor has no class, so no stylesheet rule sizes it.
   else if (legend.className === '' && legend.fontSize !== null) style.fontSize = `${legend.fontSize}px`
@@ -83,6 +87,7 @@ const LegendView = memo(function LegendView({ legend, keyModel, showSelection }:
           stroke="#3b82f6"
           strokeWidth={2}
           vectorEffect="non-scaling-stroke"
+          className={SCREEN_STROKE_2}
           pointerEvents="none"
         />
       )}

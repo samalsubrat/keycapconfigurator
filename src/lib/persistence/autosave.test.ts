@@ -109,6 +109,7 @@ describe('restore', () => {
       theme: { ...defaultTheme, alphaColor: '#336699' },
       overrides: { 'svg-text-31': { text: 'Ä' }, 'svg-text-9999': { text: 'gone' } },
       layers: {},
+      keyboard: { language: null, subLegend: null },
     }))
     expect(restoreAutosave(store, storage, artwork)).toEqual({ status: 'restored', droppedIds: ['svg-text-9999'] })
     const state = store.getState()

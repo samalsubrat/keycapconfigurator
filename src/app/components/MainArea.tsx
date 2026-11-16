@@ -2,6 +2,7 @@
 
 import React from 'react'
 import type { DesignModel } from '@/lib/svg/design-model'
+import type { KeyTop } from '@/lib/svg/key-tops'
 import { sheetOfPage } from '@/lib/svg/template-model'
 import type { SvgModels } from '@/lib/svg/use-svg-models'
 import { useEditorStore } from '@/store/editor-store'
@@ -13,10 +14,12 @@ interface MainAreaProps {
     models: SvgModels | null;
     /** The design as edited: the artwork with the document's layer changes. */
     design: DesignModel | null;
+    /** Each key's top face, for the design page. */
+    tops: ReadonlyMap<string, KeyTop> | null;
     error: string | null;
 }
 
-const MainArea = ({ models, design, error }: MainAreaProps) => {
+const MainArea = ({ models, design, tops, error }: MainAreaProps) => {
     const activePage = useEditorStore(s => s.activePage)
     const sheet = sheetOfPage(activePage)
 
@@ -24,7 +27,7 @@ const MainArea = ({ models, design, error }: MainAreaProps) => {
         <div className="relative flex flex-col flex-1 h-lvh">
             {error && <div className="p-4 text-sm text-destructive">Error: {error}</div>}
             {!error && !models && <span className="p-4 text-sm text-muted-foreground">Loading SVG...</span>}
-            {models && design && !sheet && <DesignCanvas model={design} />}
+            {models && design && !sheet && <DesignCanvas model={design} tops={tops ?? undefined} />}
             {models && design && sheet && (
                 <>
                     <div className="absolute right-3 top-3 z-10">

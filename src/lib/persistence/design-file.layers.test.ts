@@ -30,6 +30,7 @@ const sample: SavedDesign = {
     },
     [KEY_BRACE]: { removed: ['svg-text-26'] },
   },
+  keyboard: { language: null, subLegend: null },
 }
 
 const fileWith = (patch: Record<string, unknown>): string =>
@@ -42,13 +43,13 @@ describe('design files with layers', () => {
   })
 
   it('opens a version 1 file, which had no layers', () => {
-    expect(DESIGN_FILE_VERSION).toBe(2)
+    expect(DESIGN_FILE_VERSION).toBe(3)
     const v1 = JSON.stringify({
       format: DESIGN_FILE_FORMAT, version: 1, name: 'Old', theme: defaultTheme, overrides: { 'svg-text-31': { text: 'Ä' } },
     })
     expect(parseDesign(v1, artwork)).toEqual({
       ok: true,
-      design: { name: 'Old', theme: defaultTheme, overrides: { 'svg-text-31': { text: 'Ä' } }, layers: {} },
+      design: { name: 'Old', theme: defaultTheme, overrides: { 'svg-text-31': { text: 'Ä' } }, layers: {}, keyboard: { language: null, subLegend: null }, },
       droppedIds: [],
     })
   })
@@ -97,7 +98,7 @@ describe('design files with layers', () => {
   it.each([
     ['layers that are not an object', fileWith({ layers: [] }), '"layers" must be an object'],
     ['a version 2 file without layers', fileWith({ layers: undefined }), '"layers" must be an object'],
-    ['a version 1 file with layers', fileWith({ version: 1 }), 'unknown field "layers"'],
+    ['a version 1 file with layers', fileWith({ version: 1, keyboard: undefined }), 'unknown field "layers"'],
     ['key layers that are not an object', layersWith('x'), `layers["${KEY_A}"] must be an object`],
     ['an unknown field on a key', layersWith({ hidden: [] }), 'unknown field "hidden"'],
     ['added layers that are not a list', layersWith({ added: {} }), 'added must be a list'],

@@ -21,6 +21,7 @@ const sample: SavedDesign = {
     [ICON]: { scaleX: 2, scaleY: 2, opacity: 50, icon: 'arrow-big-up' },
   },
   layers: {},
+  keyboard: { language: null, subLegend: null },
 }
 
 /** A file with one top-level field replaced. */

@@ -17,6 +17,7 @@ import type { DesignModel } from '@/lib/svg/design-model';
 import { selectCanRedo, selectCanUndo, useEditorStore } from '@/store/editor-store';
 import DesignFileControls from './DesignFileControls';
 import LayerToolbar from './LayerToolbar';
+import LayoutPicker from './LayoutPicker';
 
 /** The glyph in front of a design layer's name, by what the layer draws. */
 const KIND_GLYPH = { text: Type, icon: Shapes, image: ImageIcon } as const;
@@ -269,8 +270,6 @@ const LeftBar = ({ layers: pageLayers, layerSelection, onLayerSelect, design = n
     const setProjectName = useEditorStore(s => s.setDesignName);
     const projectNameRef = useRef<HTMLInputElement>(null);
     const frameworks = ["Cherry", "OEM", "DSA", "XDA", "MDA"]
-    const language = ["English", "Hindi", "German", "Japanese", "Chinese"]
-    const subLegends = ["None", "Devanagari", "Japanese", "Roman"]
     const keycapUnits = ["Hide", "Show"]
 
     // ── Layers (page-scoped: derived from the active page's SVG) ─────
@@ -427,22 +426,7 @@ const LeftBar = ({ layers: pageLayers, layerSelection, onLayerSelect, design = n
 
                 {/* selections */}
                 <div className='border-b border-gray-300  p-3 grid grid-cols-2 gap-1 shrink-0'>
-                    <Combobox items={language} defaultValue="English">
-                        <div className='relative' >
-                            <span className='absolute top-1 left-3 text-xs text-muted-foreground z-10'>Language</span>
-                            <ComboboxInput placeholder="Select a language" className='h-12 [&_input]:pt-4 bg-gray-100' />
-                        </div>
-                        <ComboboxContent >
-                            <ComboboxEmpty>No items found.</ComboboxEmpty>
-                            <ComboboxList>
-                                {(item) => (
-                                    <ComboboxItem key={item} value={item}>
-                                        {item}
-                                    </ComboboxItem>
-                                )}
-                            </ComboboxList>
-                        </ComboboxContent>
-                    </Combobox>
+                    <LayoutPicker setting='language' />
                     <Combobox items={frameworks} defaultValue="Cherry">
                         <div className='relative'>
                             <span className='absolute top-1 left-3 text-xs text-muted-foreground z-10'>Profile</span>
@@ -459,22 +443,7 @@ const LeftBar = ({ layers: pageLayers, layerSelection, onLayerSelect, design = n
                             </ComboboxList>
                         </ComboboxContent>
                     </Combobox>
-                    <Combobox items={subLegends} defaultValue="None">
-                        <div className='relative'>
-                            <span className='absolute top-1 left-3 text-xs text-muted-foreground z-10'>Sub-legend</span>
-                            <ComboboxInput placeholder="Select a Sub-legend" className='h-12 [&_input]:pt-4 bg-gray-100' />
-                        </div>
-                        <ComboboxContent>
-                            <ComboboxEmpty>No items found.</ComboboxEmpty>
-                            <ComboboxList>
-                                {(item) => (
-                                    <ComboboxItem key={item} value={item}>
-                                        {item}
-                                    </ComboboxItem>
-                                )}
-                            </ComboboxList>
-                        </ComboboxContent>
-                    </Combobox>
+                    <LayoutPicker setting='subLegend' />
                     <Combobox
                         items={keycapUnits}
                         value={showKeycapUnits ? 'Show' : 'Hide'}

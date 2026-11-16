@@ -341,8 +341,9 @@ describe('export failures', () => {
   })
 
   it('refuses characters the font has no glyph for, instead of printing boxes', () => {
-    expect(() => exportTemplateSvg(input('R1-R2', { 'svg-text-31': { text: 'A中' } })))
-      .toThrow('A (svg-text-31): "Inter" 600 normal has no glyph for "中"')
+    // 語 is in none of the test fonts (src/test/fixture-font.ts).
+    expect(() => exportTemplateSvg(input('R1-R2', { 'svg-text-31': { text: 'A語' } })))
+      .toThrow('A (svg-text-31): "Inter" 600 normal has no glyph for "語"')
   })
 
   it('lists the fonts an export needs, once each', () => {

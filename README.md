@@ -17,12 +17,13 @@ pnpm dev          # http://localhost:3000
 | `pnpm test` | Vitest (jsdom), all `src/**/*.test.ts(x)` |
 | `pnpm audit:svg` | Audits the SVGs in `public/`, writes `docs/recon/svg-audit.md` and regenerates `src/lib/slot-map.json` |
 | `pnpm icons:catalog` | Regenerates the Lucide icon list after a lucide-react upgrade |
+| `pnpm keyboards:generate <cldr>/keyboards` | Regenerates the keyboard layouts from Unicode CLDR data (see Languages and sub-legends) |
 
 `pnpm-workspace.yaml` approves the build scripts of `msw`, `sharp` and `unrs-resolver`, and declines `esbuild`'s (its binary ships prebuilt). Keep these entries when updating dependencies.
 
 ## The editor
 
-- **Left panel:** undo/redo, the design name, **Save file** / **Open file**, project settings, **Pages**, and **Layers** for the active page with the layer tools.
+- **Left panel:** undo/redo, the design name, **Save file** / **Open file**, **Language**, **Profile**, **Sub-legend** and **Keycap Units**, **Pages**, and **Layers** for the active page with the layer tools.
 - **Centre:** the canvas of the active page.
 - **Right panel:** Position, Layout, Character Fill, Key Colors, Typography, Picture and Icons for the selection. Controls are disabled when nothing is selected and show *Mixed* when the selected elements disagree.
 
@@ -33,6 +34,8 @@ Design page interactions:
 | Click a key | Select it |
 | Shift- or Ctrl-click a key | Add it to or remove it from the selection |
 | Click empty canvas | Deselect |
+| Scroll wheel (or trackpad pinch) | Zoom in or out around the pointer, from fit (100 %) to 800 %. The **− 100 % +** control in the corner zooms by steps; clicking the percentage fits the board again |
+| Drag empty canvas, middle-button drag, or Space + drag | Pan while zoomed in (Space and the middle button pan over keys too, without moving artwork). The board always stays under the middle of the view |
 | Drag on a key | Move artwork: what is selected on that key (the key's whole artwork, or just the selected layers), or, on a key outside the selection, that key's artwork after selecting it. Shift keeps the move on one axis; Escape cancels it. One drag is one undo step |
 | Double-click a legend | Edit its text (Enter or blur commits, Escape cancels) |
 | Double-click an icon or a picture | Select that one layer |
@@ -75,17 +78,20 @@ Pictures are saved inside the design (file and autosave) as data. A browser keep
 
 ### Saving
 
-The design (its name, Key Colors theme, every override, and the layers added, removed or reordered, with their pictures) is **autosaved** in this browser half a second after each change, and also when the tab is hidden or closed. It comes back on the next visit. Restoring is not an undo step.
+The design (its name, Key Colors theme, Language and Sub-legend, every override, and the layers added, removed or reordered, with their pictures) is **autosaved** in this browser half a second after each change, and also when the tab is hidden or closed. It comes back on the next visit. Restoring is not an undo step.
 
 **Save file** downloads the same data as a JSON design file. **Open file** loads one as a single undo step. Both use one versioned format (`src/lib/persistence/design-file.ts`):
 
 - A file is checked field by field. A file that is not a design, comes from a newer version, or has an invalid value is refused whole.
 - Edits for elements the artwork no longer has are left out, and the app says how many.
 - A picture is accepted only if its data really is a PNG or JPEG of the size it claims, within the limits above.
-- The format has a version. Version 1 files (from before layers could be added) still open.
+- The format has a version. Version 1 files (from before layers could be added) and version 2 files (from before Language and Sub-legend) still open.
+- A Language or Sub-legend layout this version of the app does not have is switched off, and the app says so.
 - An autosave that cannot be read is kept aside under `keycap-configurator:design:unreadable` rather than overwritten.
 
 Selection, hidden layers and the active page are not saved.
+
+**Keycap tops.** On the design page every key shows the top face of its keycap, the area legends are printed on, as a rounded outline: dark on light caps, light on dark ones. Its size is read from the templates, which draw each cap's top around its slot (37.3 units tall, 32 wide for 1u and wider for wider keys, corners rounded 2.8); `src/lib/svg/key-tops.ts`. It is centred across the key and sits nearer its top edge, as a keycap's top does: a third of the free height above it, two thirds below (`TOP_FACE_RAISE`). The templates' own guides are no help for the position: they sit up to about 4 units off their slot's centre, in all directions. The **Keycap tops** layer, first in the design page's Layers, shows or hides them all; clicking it selects nothing. It is a guide only: not saved, not an undo step, never exported.
 
 **Tall keys.** The numpad + and numpad Enter are 1 × 2u, and their slots on R1-R2 ("ADD" and "Enter") are drawn lying down: the slot's guide is as long as the key is tall. Their content is therefore turned a quarter turn about the key's centre as it is carried into the slot, on the template page and in the export alike, so legends, icons and pictures (with their crop) lie along the slot. The sheet does not show which way such a key lies. The app turns it anticlockwise, which puts the key's top at the slot's left end; `TURNED_KEY_ROTATION` in `src/lib/svg/template-placement.ts` is the one place to change that. Which keys are turned is worked out from the shapes (a tall key in a wide slot), not listed by hand.
 
@@ -117,6 +123,18 @@ Each icon's shape data is loaded on demand from lucide-react's per-icon modules 
 
 `src/lib/icons/lucide-catalog.json` lists the canonical icon names and aliases of the installed lucide-react, so each glyph is shown once. After upgrading lucide-react, run `pnpm icons:catalog`. A test fails while the list is stale.
 
+### Languages and sub-legends
+
+**Language** changes the main legends of the 47 keys that type characters (number row, the three letter rows, the backslash key) to another keyboard layout's characters, in the same places: German puts Z on the Y key and ß, Ü, Ö, Ä on their keys; Hindi puts its InScript Devanagari on every key. **Sub-legend** adds a smaller second legend on the same keys, in another layout, against the key's bottom-right corner. Both pickers list every layout, about 365, in 149 languages and 42 scripts, and search by language, layout name or script (typing "Devanagari" finds Hindi, Marathi and Nepali). Each change is one undo step and is saved with the design. "English (US) — as drawn" and "None" turn them off.
+
+- **Where the layouts come from.** The Unicode CLDR keyboard data (release 43, Windows, macOS and ChromeOS layouts; `src/lib/keyboard/cldr-layouts.json`, under the Unicode License in `src/lib/keyboard/UNICODE-LICENSE.txt`). CLDR has no kana, Hangul or Chinese input layouts, so Japanese kana (JIS X 6002), Korean Dubeolsik (KS X 5002), Zhuyin and Cangjie are entered by hand from those standards (`standard-layouts.ts`). To update: `git clone --depth 1 --filter=blob:none --sparse -b release-43 https://github.com/unicode-org/cldr.git && git -C cldr sparse-checkout set keyboards`, then `pnpm keyboards:generate cldr/keyboards` (it also reads the Google Fonts catalogue for the script fonts).
+- **What a key prints.** A letter whose shifted form is its capital prints the capital alone; two different characters print as two lines, shifted above unshifted; a key drawn with two lines (!/1) keeps them. A vowel sign or other combining mark on its own is printed on a dotted circle (◌ौ); a Latin dead-key accent prints as the accent (´ ^ ¨). A sub-legend leaves out what the key's main legends already show, so a Hindi sub-legend on the 1 key shows only ऍ.
+- **Fonts.** Latin, Cyrillic and Greek are drawn in the theme font. Every other script starts in a Google Fonts family for it (Noto Sans Devanagari, Noto Sans JP, …), at the weight nearest the theme's; it loads from Google like any font. Typography can change it. While text in such a script is selected, the font picker lists only the families that have its script ("63 fonts with Devanagari"); **Show all fonts** lifts that.
+- **Placement.** A sub-legend is 10 units tall and ends 13 units in from the key's right edge, with its baseline 11 units above the bottom edge (higher for scripts with marks below the line), which keeps it inside the printable area of the R1-R2 slots.
+- **Editing.** A sub-legend is a layer of its key (`key-rRcCC-sub`, listed as "ち · sub-legend"): it can be selected, dragged, aligned, resized, restyled, retyped in the **Text** field and deleted. Its edits are kept while sub-legends are off or set to another layout, and a deleted one stays deleted. The main legends keep their own ids, so their edits, including typed text, apply over any language.
+
+Some scripts are shaped: their glyphs change with their neighbours (Devanagari conjuncts such as क्ष, vowel signs that move before their consonant, Arabic joining, Thai, Khmer and Myanmar marks). The browser shapes them with HarfBuzz. Measuring and the export do the same with HarfBuzz compiled to WebAssembly (the `harfbuzzjs` package), from the same font file, so their outlines match the screen. It is loaded when such text is first selected or exported, from `public/vendor/harfbuzzjs/` (copied from `node_modules/harfbuzzjs/dist`; a test fails if the copy is stale, so copy the three files again after upgrading). Text that needs no shaping is still drawn by opentype.js as before.
+
 ### Fonts
 
 The font picker lists the whole Google Fonts catalogue (about 1,960 families) plus any fonts you upload. It only offers the weights and italics each family really has. Uploads take TTF, OTF or WOFF files; the family, weight and style are read from the file. Variable fonts and WOFF2 are refused, so upload the static weights instead. Uploaded fonts last for the session only.
@@ -129,7 +147,7 @@ The browser can't get TrueType files from Google directly, so two server routes 
 
 | Route | Returns |
 | --- | --- |
-| `GET /api/fonts` | The catalogue: `[family, category, ["400", "700i", …]]` rows |
+| `GET /api/fonts` | The catalogue: `[family, category, ["400", "700i", …], ["latin", "devanagari", …]]` rows (the last: the scripts it covers) |
 | `GET /api/fonts/file?family=Inter&weight=600&style=normal` | That instance's `.ttf` (only families, weights and styles in the catalogue; only from `fonts.gstatic.com`) |
 
 So the app needs a Node server (`pnpm start`, not a static export) with outbound access to `fonts.google.com`, `fonts.googleapis.com` and `fonts.gstatic.com`.
@@ -142,7 +160,7 @@ So the app needs a Node server (`pnpm start`, not a static export) with outbound
 - The sheet's sample legend group (R1-R2's placeholder "A") is removed.
 - One group, `id="Legends"`, is added before `</svg>`. It holds one sub-group per key (`id="key-r4c02"` and so on), moved into its slot (and turned with it, for the two tall keys; see Tall keys above). Every legend is an outlined `<path>` made with opentype.js, and icons are copied as paths with their styles written inline. A key's layers are written back to front, as they are painted on screen. A picture is an `<image>` holding its PNG or JPEG data (`xlink:href`, the form every SVG tool reads; the namespace is declared on the Legends group, and only when a picture is exported), inside a group cropped by a `<clipPath>` of its key's outline.
 
-Hidden design layers are left out. The export refuses, with a list of problems, if a font can't be loaded or a legend uses a character its font has no glyph for. It never prints placeholder boxes.
+Hidden design layers are left out. Sub-legends are outlined like every legend, and shaped text (see Languages and sub-legends) is outlined from HarfBuzz's glyphs. The export refuses, with a list of problems, if a font or the text shaper can't be loaded or a legend uses a character its font has no glyph for. It never prints placeholder boxes.
 
 ## Architecture
 
@@ -178,6 +196,7 @@ The SVG files carry no per-key or per-slot ids, so ids are derived. They are sta
 | --- | --- | --- |
 | `key-rRcCC-iconN` | An icon | Its key, and its position among that key's icons |
 | `key-rRcCC-addN` | A layer added to a key (text, icon or picture) | Its key, and a number counted up per key; what it is is stored with it |
+| `key-rRcCC-sub` | A key's sub-legend | Its key (only the 47 keys that type characters have one) |
 | `svg-text-N` | A legend | Position among all `<text>` elements of `FullPreview.svg` (the editor's original scheme) |
 | `key-rRcCC` | A key shape | Physical row (top to bottom) and column within it (left to right) |
 | `R1-R2:bBcC`, `R3-R4:bBcC` | A template slot | Band (top to bottom) and column of the slot rect on its sheet |
@@ -191,9 +210,9 @@ Slot labels ("R2", "R1-1.25", "ADD", …) are drawn as line work in the template
 | Path | Contents |
 | --- | --- |
 | `src/app/page.tsx` | Composition, page-scoped layers, keyboard shortcuts |
-| `src/app/components/` | Panels, canvases, per-key views, colour picker |
+| `src/app/components/` | Panels, canvases, per-key views, colour picker; canvas zoom and pan (`use-canvas-zoom.ts`) and artwork dragging (`use-layer-drag.ts`) |
 | `src/store/editor-store.ts` | Editor store and history |
-| `src/lib/svg/` | Parsing, geometry, design/template models, slot assignment, placement |
+| `src/lib/svg/` | Parsing, geometry, design/template models, slot assignment, placement, keycap tops |
 | `src/lib/selection.ts` | Selection resolution, mixed values, legend transforms |
 | `src/lib/legend-geometry.ts` | Position, align and resize of artwork groups; Fit and Fill of pictures |
 | `src/lib/layers.ts` | Layers of a key: composing the edited design, add, delete, restack, replace picture |
@@ -201,6 +220,9 @@ Slot labels ("R2", "R1-1.25", "ADD", …) are drawn as line work in the template
 | `src/lib/keyboard-shortcuts.ts` | Shortcut mapping and commands |
 | `src/lib/persistence/` | Design file format, autosave and restore |
 | `src/lib/icons/` | Lucide catalogue, search, on-demand loading of icon shapes |
+| `src/lib/keyboard/` | Keyboard layouts (generated CLDR data and the standard CJK ones), key positions of the board, Language and Sub-legend applied to the artwork |
+| `scripts/keyboard-layouts.ts` | Regenerates `src/lib/keyboard/cldr-layouts.json` (`pnpm keyboards:generate`) |
+| `src/lib/fonts/shaping.ts`, `public/vendor/harfbuzzjs/` | Text shaping with HarfBuzz for complex scripts |
 | `scripts/lucide-catalog.ts` | Regenerates `src/lib/icons/lucide-catalog.json` (`pnpm icons:catalog`) |
 | `src/lib/fonts/` | Font catalogue, client font store (Google and uploads), glyph outlines |
 | `src/lib/export/export-template.ts` | Template export with outlined legends |
@@ -217,7 +239,9 @@ Slot labels ("R2", "R1-1.25", "ADD", …) are drawn as line work in the template
 
 ## Not implemented yet
 
-- **Language, Profile and Sub-legend.** The left panel keeps these choices, but no alternative legend sets or profiles exist yet.
+- **Profile.** The left panel keeps the choice, but no other keycap profiles exist yet.
+- **Languages without a keyboard layout.** The Language and Sub-legend pickers offer the languages that have a keyboard layout (CLDR plus the four standard ones). Google Fonts publishes no list of the languages its fonts cover, only scripts, so a language without a layout has nothing to put on the keys; its script's fonts are still in the font picker.
+- **The Language setting changes the 47 character keys only.** Esc, Tab, Shift, Ctrl and the other named keys keep their English legends.
 - **Text alignment, underline, the "+" fill button and Add to Cart.** These are shown but disabled or inert.
 - **Snapping while dragging, resizing or rotating with the mouse, duplicating a layer, and locking a picture's position.** A drag moves artwork freely; size and angle are set in the right panel.
 - **Pictures in the preview cover the cap's shading.** They are drawn above the preview's shadow overlay, like legends, so a key filled with a picture looks flat on the design page.

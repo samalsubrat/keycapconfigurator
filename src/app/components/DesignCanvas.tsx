@@ -4,10 +4,16 @@ import React, { useCallback, useMemo, useRef, useState } from 'react'
 import { isLayerId } from '@/lib/layers'
 import { DESIGN_PREFIX, type DesignLegend, type DesignModel } from '@/lib/svg/design-model'
 import { numbers } from '@/lib/svg/geometry'
+import { KEY_TOPS_LAYER_ID, type KeyTop } from '@/lib/svg/key-tops'
 import { editorStore, useEditorStore } from '@/store/editor-store'
-import { KeyCap, KeyContent, KeySelectionOutline } from './KeyViews'
+import { KeyCap, KeyContent, KeySelectionOutline, KeyTopOutline } from './KeyViews'
 import SvgNodeView from './SvgNodeView'
 import { useLayerDrag } from './use-layer-drag'
+import { MAX_ZOOM, MIN_ZOOM, useCanvasZoom, ZOOM_STEP, type CanvasView } from './use-canvas-zoom'
+import { SCREEN_STROKE_CSS, ZOOM_VARIABLE } from './screen-strokes'
+import { ZoomIn, ZoomOut } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { ButtonGroup } from '@/components/ui/button-group'
 
 // ── Inline legend editor ────────────────────────────────────
 interface LegendEditorProps {
@@ -80,6 +86,30 @@ function KeycapUnits({ model }: { model: DesignModel }) {
 // ── Design canvas ───────────────────────────────────────────
 interface DesignCanvasProps {
   model: DesignModel
+  /** Each key's top face (key-tops.ts), drawn over the caps; none while the templates load. */
+  tops?: ReadonlyMap<string, KeyTop>
+}
+
+/** The canvas content's transform for a view, and the zoom for SCREEN_STROKE_CSS. */
+function zoomStyle(view: CanvasView): React.CSSProperties & Record<typeof ZOOM_VARIABLE, number> {
+  return {
+    transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
+    transformOrigin: '0 0',
+    [ZOOM_VARIABLE]: view.scale,
+  }
+}
+
+/** The keycap tops, shown or hidden with their layer. They never take the pointer. */
+function KeyTops({ model, tops }: { model: DesignModel; tops: ReadonlyMap<string, KeyTop> }) {
+  const hidden = useEditorStore(s => s.hiddenIds.includes(KEY_TOPS_LAYER_ID))
+  return (
+    <g data-layer="key-tops" pointerEvents="none" style={{ display: hidden ? 'none' : undefined }}>
+      {model.keys.map(key => {
+        const top = tops.get(key.id)
+        return top ? <KeyTopOutline key={key.id} keyModel={key} top={top} /> : null
+      })}
+    </g>
+  )
 }
 
 /**
@@ -87,24 +117,29 @@ interface DesignCanvasProps {
  * components. Click selects a key, shift-click adds or removes one, a click
  * on empty canvas deselects, and a double-click edits a legend's text or
  * selects the icon or picture under the pointer. Dragging on a key moves its
- * artwork (see use-layer-drag.ts).
+ * artwork (see use-layer-drag.ts). The scroll wheel zooms; when zoomed, dragging
+ * empty canvas, the middle button or Space + drag pans (use-canvas-zoom.ts).
  */
-const DesignCanvas = ({ model }: DesignCanvasProps) => {
+const DesignCanvas = ({ model, tops }: DesignCanvasProps) => {
   const [editingId, setEditingId] = useState<string | null>(null)
 
   const paintOrder = useMemo(() => [...model.keys].sort((a, b) => a.docIndex - b.docIndex), [model])
 
   const { onPointerDown, consumeClick } = useLayerDrag(model)
+  const viewportRef = useRef<HTMLDivElement>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
+  const zoom = useCanvasZoom(viewportRef, contentRef)
+  const consumePan = zoom.consumeClick
 
   const handleClick = useCallback((e: React.MouseEvent<SVGSVGElement>) => {
-    // The click that ends a drag belongs to the drag.
-    if (consumeClick()) return
+    // The click that ends a drag or a pan belongs to it.
+    if (consumeClick() || consumePan()) return
     const target = e.target instanceof Element ? e.target.closest('[data-key-id]') : null
     const keyId = target?.getAttribute('data-key-id')
     const { select, clearSelection } = editorStore.getState()
     if (!keyId) clearSelection()
     else select(keyId, e.shiftKey || e.ctrlKey || e.metaKey ? 'toggle' : 'replace')
-  }, [consumeClick])
+  }, [consumeClick, consumePan])
 
   const handleDoubleClick = useCallback((e: React.MouseEvent<SVGSVGElement>) => {
     if (!(e.target instanceof Element)) return
@@ -129,10 +164,21 @@ const DesignCanvas = ({ model }: DesignCanvasProps) => {
   const editingLegend = editingId ? model.legendById.get(editingId) : undefined
 
   return (
-    <div className="flex flex-1 h-full overflow-hidden">
+    <div className="relative flex flex-1 h-full overflow-hidden">
       {/* ── SVG Canvas ─────────────────────────────────────── */}
-      <div className="flex-1 flex items-center justify-center overflow-auto">
-        <div className="relative w-full">
+      <div
+        ref={viewportRef}
+        className="flex-1 flex items-center justify-center overflow-hidden"
+        data-testid="design-viewport"
+        onPointerDownCapture={zoom.onPointerDownCapture}
+        style={{ cursor: zoom.grabbing ? 'grabbing' : zoom.spaceHeld || zoom.view.scale > 1 ? 'grab' : undefined }}
+      >
+        <div
+          ref={contentRef}
+          className="relative w-full"
+          data-zoom={zoom.view.scale}
+          style={zoomStyle(zoom.view)}
+        >
           <svg
             xmlns="http://www.w3.org/2000/svg"
             viewBox={model.viewBox}
@@ -144,6 +190,7 @@ const DesignCanvas = ({ model }: DesignCanvasProps) => {
           >
             <defs>
               <style>{model.css}</style>
+              <style>{SCREEN_STROKE_CSS}</style>
             </defs>
             <g data-layer="keys">
               {paintOrder.map(key => (
@@ -155,6 +202,7 @@ const DesignCanvas = ({ model }: DesignCanvasProps) => {
                 ))}
               </g>
             </g>
+            {tops && <KeyTops model={model} tops={tops} />}
             <g data-layer="frame" pointerEvents="none">
               {model.otherGroups.map((node, i) => (
                 <SvgNodeView key={i} node={node} prefix={DESIGN_PREFIX} />
@@ -177,6 +225,26 @@ const DesignCanvas = ({ model }: DesignCanvasProps) => {
           )}
         </div>
       </div>
+      <ButtonGroup className="absolute bottom-3 right-3 z-10 h-8 bg-white" aria-label="Zoom">
+        <Button
+          variant="outline" size="sm" aria-label="Zoom out" title="Zoom out (or scroll down)"
+          disabled={zoom.view.scale <= MIN_ZOOM} onClick={() => zoom.zoomBy(1 / ZOOM_STEP)}
+        >
+          <ZoomOut />
+        </Button>
+        <Button
+          variant="outline" size="sm" className="w-16 tabular-nums" aria-label="Fit to view"
+          title="Fit the board to the view" onClick={zoom.fit}
+        >
+          {Math.round(zoom.view.scale * 100)}%
+        </Button>
+        <Button
+          variant="outline" size="sm" aria-label="Zoom in" title="Zoom in (or scroll up)"
+          disabled={zoom.view.scale >= MAX_ZOOM} onClick={() => zoom.zoomBy(ZOOM_STEP)}
+        >
+          <ZoomIn />
+        </Button>
+      </ButtonGroup>
     </div>
   )
 }

@@ -10,12 +10,27 @@ import { addFontBytes, fontStore } from '@/lib/fonts/font-store'
  */
 export const FIXTURE = { unitsPerEm: 1000, advance: 600, inkLeft: 50, inkRight: 550, capHeight: 700, italicHeight: 720 } as const
 
-/** Printable ASCII, Latin-1, and the curly quotes used by FullPreview.svg's legends. */
+/**
+ * Printable ASCII, Latin-1, the curly quotes used by FullPreview.svg's
+ * legends, and what the keyboard-layout tests print: Cyrillic, kana, Hangul
+ * jamo, Bopomofo and its tone marks, CJK ideographs, Japanese punctuation
+ * and the dotted circle.
+ */
 function fixtureChars(): string[] {
   const chars: string[] = []
-  for (let c = 0x21; c <= 0x7e; c++) chars.push(String.fromCharCode(c))
-  for (let c = 0xa1; c <= 0xff; c++) chars.push(String.fromCharCode(c))
-  for (let c = 0x2018; c <= 0x201f; c++) chars.push(String.fromCharCode(c))
+  const range = (from: number, to: number) => { for (let c = from; c <= to; c++) chars.push(String.fromCodePoint(c)) }
+  range(0x21, 0x7e)
+  range(0xa1, 0xff)
+  range(0x2018, 0x201f)
+  range(0x0400, 0x04ff)
+  range(0x3001, 0x3002)
+  range(0x300c, 0x300d)
+  range(0x3041, 0x3096)
+  range(0x309b, 0x309c)
+  range(0x30fb, 0x30fb)
+  range(0x3105, 0x312f)
+  range(0x3131, 0x318e)
+  for (const ch of 'ˇˋˊ˙\u25CC№手田水口廿卜山戈人心日尸木火土竹十大中重難金女月弓一') chars.push(ch)
   return chars
 }
 
@@ -68,6 +83,10 @@ export const FIXTURE_FAMILIES: FixtureFamily[] = [
   },
   { family: 'Georgia', variants: [{ weight: 400, style: 'normal' }, { weight: 700, style: 'normal' }, { weight: 400, style: 'italic' }] },
   { family: 'Lobster', variants: [{ weight: 400, style: 'normal' }] },
+  // The script fonts the CJK layouts start in (src/lib/keyboard/layouts.ts), at the weights a 600 theme picks.
+  ...['Noto Sans JP', 'Noto Sans KR', 'Noto Sans TC'].map(family => ({
+    family, variants: [400, 600, 700].map(weight => ({ weight, style: 'normal' as const })),
+  })),
 ]
 
 /** Load the fixture fonts and list them in the catalogue, as if Google Fonts had answered. */

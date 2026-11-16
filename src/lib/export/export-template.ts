@@ -1,6 +1,7 @@
 import type { ElementOverrides, SVGTheme } from '@/app/types'
 import { variantKey, type FontStyle } from '@/lib/fonts/catalog'
-import { legendFontSpec, legendRuns, missingGlyphs, outlineRuns, pathBoxOf } from '@/lib/fonts/legend-outline'
+import { legendFontSpec, legendRuns, missingGlyphs, outlineRuns, pathBoxOf, runsNeedShaping } from '@/lib/fonts/legend-outline'
+import { shaperReady } from '@/lib/fonts/shaping'
 import type { FontLookup } from '@/lib/legend-geometry'
 import type { IconNode } from '@/lib/icons/lucide'
 import { iconBox, iconFill, iconName, iconTransform, imageTransform, keyFill, legendTransform, lucidePlacement } from '@/lib/selection'
@@ -77,6 +78,14 @@ export function fontsNeeded(input: Pick<ExportInput, 'design' | 'template' | 'sl
     }
   }
   return [...needs.values()]
+}
+
+/** Whether an export of this sheet has text that needs the text shaper (shaping.ts), so it can be loaded first. */
+export function shapingNeeded(input: Pick<ExportInput, 'design' | 'template' | 'slotMap' | 'hiddenIds' | 'overrides'>): boolean {
+  return visiblePlacements(input).some(({ key }) => key.legendIds.some(id => {
+    const legend = input.design.legendById.get(id)
+    return legend !== undefined && !input.hiddenIds.has(id) && runsNeedShaping(legendRuns(legend, input.overrides[id]))
+  }))
 }
 
 /** The lucide icons an export of this sheet needs, so they can be loaded first. */
@@ -308,6 +317,7 @@ export function exportTemplateSvg(input: ExportInput): string {
       if (spec.size === null) { problems.push(`${key.name} (${id}): no font size`); continue }
       const font = fontOf(spec.family, spec.weight, spec.style)
       if (!font) { problems.push(`${key.name} (${id}): font "${spec.family}" ${spec.weight} ${spec.style} is not loaded`); continue }
+      if (!shaperReady() && runsNeedShaping(runs)) { problems.push(`${key.name} (${id}): the text shaper is not loaded`); continue }
       const missing = missingGlyphs(font, runs)
       if (missing.length > 0) {
         problems.push(`${key.name} (${id}): "${spec.family}" ${spec.weight} ${spec.style} has no glyph for ${missing.map(ch => `"${ch}"`).join(', ')}`)

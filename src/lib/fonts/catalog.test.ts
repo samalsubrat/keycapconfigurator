@@ -1,24 +1,37 @@
 import { describe, expect, it } from 'vitest'
 import {
-  extractGoogleFontUrl, googleCssUrl, nearestVariant, parseGoogleMetadata, parseVariantCode, rowToEntry,
+  coversSubsets, extractGoogleFontUrl, googleCssUrl, nearestVariant, parseGoogleMetadata, parseVariantCode, rowToEntry,
   type FontVariant,
 } from './catalog'
 
 describe('Google Fonts metadata', () => {
   const metadata = `)]}'\n${JSON.stringify({
     familyMetadataList: [
-      { family: 'Roboto', category: 'Sans Serif', fonts: { '400': {}, '700': {}, '400i': {} } },
+      { family: 'Roboto', category: 'Sans Serif', fonts: { '400': {}, '700': {}, '400i': {} }, subsets: ['menu', 'latin', 'cyrillic'] },
       { family: 'Abel', category: 'Sans Serif', fonts: { '400': {} } },
       { family: 'Broken', category: 'Serif', fonts: { regular: {} } },
       { notAFamily: true },
     ],
   })}`
 
-  it('reads families, categories and variant codes, sorted, ignoring anything malformed', () => {
+  it('reads families, categories, variant codes and subsets, sorted, ignoring anything malformed', () => {
     expect(parseGoogleMetadata(metadata)).toEqual([
-      ['Abel', 'Sans Serif', ['400']],
-      ['Roboto', 'Sans Serif', ['400', '700', '400i']],
+      ['Abel', 'Sans Serif', ['400'], []],
+      // "menu" is the subset Google uses for the family's name only, not a script.
+      ['Roboto', 'Sans Serif', ['400', '700', '400i'], ['latin', 'cyrillic']],
     ])
+  })
+
+  it('knows which families cover the scripts a text needs', () => {
+    const roboto = rowToEntry(['Roboto', 'Sans Serif', ['400'], ['latin', 'cyrillic']])
+    expect(roboto.subsets).toEqual(['latin', 'cyrillic'])
+    expect(coversSubsets(roboto, ['cyrillic'])).toBe(true)
+    expect(coversSubsets(roboto, ['cyrillic', 'devanagari'])).toBe(false)
+    expect(coversSubsets(roboto, [])).toBe(true)
+    // Rows from before subsets were sent, and uploads, have no subsets: they are not filtered out.
+    const old = rowToEntry(['Abel', 'Sans Serif', ['400']])
+    expect(old.subsets).toBeUndefined()
+    expect(coversSubsets(old, ['devanagari'])).toBe(true)
   })
 
   it('rejects a response without the family list', () => {
