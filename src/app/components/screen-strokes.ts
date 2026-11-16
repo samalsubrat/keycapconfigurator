@@ -10,8 +10,10 @@
 export const ZOOM_VARIABLE = '--kc-zoom'
 export const SCREEN_STROKE_1 = 'kc-screen-stroke-1'
 export const SCREEN_STROKE_2 = 'kc-screen-stroke-2'
+export const SCREEN_STROKE_3 = 'kc-screen-stroke-3'
 
 export const SCREEN_STROKE_CSS = [
   `.${SCREEN_STROKE_1}{stroke-width:calc(1px / var(${ZOOM_VARIABLE}, 1))}`,
   `.${SCREEN_STROKE_2}{stroke-width:calc(2px / var(${ZOOM_VARIABLE}, 1))}`,
+  `.${SCREEN_STROKE_3}{stroke-width:calc(3px / var(${ZOOM_VARIABLE}, 1))}`,
 ].join('')

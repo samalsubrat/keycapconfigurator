@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { slotMap } from '@/lib/slot-map'
 import { loadDesignModel, loadTemplateModel } from '@/test/fixtures'
 import { centreOf } from './geometry'
-import { keyTops, TOP_FACE_RAISE } from './key-tops'
+import { keyTops, TOP_FACE_GROW, TOP_FACE_RAISE } from './key-tops'
 import { placeOnTemplate } from './template-placement'
 
 const design = loadDesignModel()
@@ -37,7 +37,7 @@ describe('keyTops', () => {
       const top = tops.get(key.id)
       if (!top) throw new Error(`${key.id} has no top`)
       expect(centreOf(top.box).x, key.id).toBeCloseTo(centreOf(key.box).x, 1)
-      // A third of the free height above the face, two thirds below.
+      // TOP_FACE_RAISE of the free height above the face, the rest below.
       const above = top.box.y - key.box.y
       const below = key.box.y + key.box.h - (top.box.y + top.box.h)
       expect(above, key.id).toBeCloseTo((above + below) * TOP_FACE_RAISE, 1)
@@ -47,16 +47,18 @@ describe('keyTops', () => {
       expect(top.box.x + top.box.w, key.id).toBeLessThan(key.box.x + key.box.w)
       expect(top.box.y + top.box.h, key.id).toBeLessThan(key.box.y + key.box.h)
     }
-    expect(tops.get('key-r4c02')?.box.w).toBeCloseTo(32, 0)
-    expect(tops.get('key-r4c02')?.box.h).toBeCloseTo(37.3, 1)
+    // The template's 32 × 37.3 guide, grown by TOP_FACE_GROW on every side, its corners too.
+    expect(tops.get('key-r4c02')?.box.w).toBeCloseTo(32 + 2 * TOP_FACE_GROW, 0)
+    expect(tops.get('key-r4c02')?.box.h).toBeCloseTo(37.3 + 2 * TOP_FACE_GROW, 1)
+    expect(tops.get('key-r4c02')?.r).toBeCloseTo(2.8 + TOP_FACE_GROW, 1)
   })
 
   it('turns the top of the two tall keys with them', () => {
     for (const sheet of ['R1-R2', 'R3-R4'] as const) {
       for (const p of placeOnTemplate(design, templates[sheet], slotMap).filter(p => p.rotation !== 0)) {
         const top = tops.get(p.key.id)
-        expect(top?.box.h, p.key.id).toBeCloseTo(p.slot.top?.w ?? 0, 2)
-        expect(top?.box.w, p.key.id).toBeCloseTo(p.slot.top?.h ?? 0, 2)
+        expect(top?.box.h, p.key.id).toBeCloseTo((p.slot.top?.w ?? 0) + 2 * TOP_FACE_GROW, 2)
+        expect(top?.box.w, p.key.id).toBeCloseTo((p.slot.top?.h ?? 0) + 2 * TOP_FACE_GROW, 2)
         expect(top && top.box.h > top.box.w).toBe(true)
       }
     }

@@ -119,8 +119,12 @@ describe('Layers panel and canvas selection', () => {
     expect(group?.getAttribute('pointer-events')).toBe('none')
     expect(group?.querySelectorAll('rect[data-key-top]')).toHaveLength(104)
     const a = canvas.querySelector(`rect[data-key-top="${KEY_A}"]`)
-    expect(Number(a?.getAttribute('width'))).toBeCloseTo(32, 0)
-    expect(Number(a?.getAttribute('rx'))).toBeCloseTo(2.8, 1)
+    expect(Number(a?.getAttribute('width'))).toBeCloseTo(36, 0)
+    expect(Number(a?.getAttribute('rx'))).toBeCloseTo(4.8, 1)
+    // Painted above the legends (only the selection outlines are higher).
+    const paintOrder = Array.from(canvas.querySelectorAll(':scope > g[data-layer]')).map(g => g.getAttribute('data-layer'))
+    expect(paintOrder.indexOf('key-tops')).toBeGreaterThan(paintOrder.indexOf('legends'))
+    expect(paintOrder.indexOf('key-tops')).toBe(paintOrder.indexOf('selection') - 1)
     // The layer is listed first, above the rows.
     const names = Array.from(document.querySelectorAll('[data-layers-scroll] span.truncate')).map(s => s.textContent)
     expect(names[0]).toBe('Keycap tops')

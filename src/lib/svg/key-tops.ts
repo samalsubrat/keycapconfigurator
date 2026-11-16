@@ -9,8 +9,9 @@ import { isTurned } from './template-placement'
  * printed on, as the manufacturing templates draw it around each key's slot.
  *
  * The size comes from the key's own slot (so a 2.25u key gets the 2.25u
- * top), turned with the key for the two tall keys whose slots lie on their
- * side. It is centred across the key, and sits nearer the key's top edge
+ * top), grown by TOP_FACE_GROW on every side, and turned with the key for
+ * the two tall keys whose slots lie on their side. It is centred across the
+ * key, and sits nearer the key's top edge
  * than its bottom, as a keycap's top does (its front wall is the taller):
  * TOP_FACE_RAISE of the free height is above it, the rest below. The
  * templates' hand-drawn guides are no help for the position: they sit up to
@@ -18,7 +19,14 @@ import { isTurned } from './template-placement'
  */
 
 /** The share of the key's height not covered by its top face that lies above the face (a half would centre it). */
-export const TOP_FACE_RAISE = 1 / 3
+export const TOP_FACE_RAISE = 1 / 5
+
+/**
+ * How much bigger than the templates' guide the face is drawn, on every side,
+ * in SVG units (a 1u top: 32 × 37.3 on the template, 36 × 41.3 here). The
+ * corner radius grows with it, so the outline is the guide's, offset.
+ */
+export const TOP_FACE_GROW = 2
 
 /** Layer id of the keycap tops on the design page (view state: shown, or hidden with the layer). */
 export const KEY_TOPS_LAYER_ID = 'design:key-tops'
@@ -40,11 +48,11 @@ export function keyTops(design: DesignModel, templates: Record<SheetId, Template
     const slot = ref ? templates[ref.sheet].slotById.get(ref.slotId) : undefined
     if (!slot?.top) continue
     const turned = isTurned(key, slot)
-    const w = turned ? slot.top.h : slot.top.w
-    const h = turned ? slot.top.w : slot.top.h
+    const w = round2((turned ? slot.top.h : slot.top.w) + 2 * TOP_FACE_GROW)
+    const h = round2((turned ? slot.top.w : slot.top.h) + 2 * TOP_FACE_GROW)
     const c = centreOf(key.box)
     const y = key.box.y + (key.box.h - h) * TOP_FACE_RAISE
-    tops.set(key.id, { box: { x: round2(c.x - w / 2), y: round2(y), w, h }, r: slot.top.r })
+    tops.set(key.id, { box: { x: round2(c.x - w / 2), y: round2(y), w, h }, r: round2(slot.top.r + TOP_FACE_GROW) })
   }
   return tops
 }

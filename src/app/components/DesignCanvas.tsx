@@ -202,7 +202,6 @@ const DesignCanvas = ({ model, tops }: DesignCanvasProps) => {
                 ))}
               </g>
             </g>
-            {tops && <KeyTops model={model} tops={tops} />}
             <g data-layer="frame" pointerEvents="none">
               {model.otherGroups.map((node, i) => (
                 <SvgNodeView key={i} node={node} prefix={DESIGN_PREFIX} />
@@ -214,6 +213,8 @@ const DesignCanvas = ({ model, tops }: DesignCanvasProps) => {
               ))}
             </g>
             <KeycapUnits model={model} />
+            {/* Above everything on the keys (only the selection outlines are higher), so the face's edge shows over artwork. */}
+            {tops && <KeyTops model={model} tops={tops} />}
             <g data-layer="selection" pointerEvents="none">
               {model.keys.map(key => (
                 <KeySelectionOutline key={key.id} keyModel={key} />

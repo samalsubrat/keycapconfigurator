@@ -6,7 +6,7 @@ import { DESIGN_PREFIX, partId, type DesignIcon, type DesignImage, type DesignKe
 import { useIcon } from '@/lib/icons/lucide'
 import { iconBox, iconFill, iconName, iconTransform, imageTransform, lucidePlacement } from '@/lib/selection'
 import { LUCIDE_PRESENTATION, LucideShapes } from './LucideShapes'
-import { SCREEN_STROKE_1, SCREEN_STROKE_2 } from './screen-strokes'
+import { SCREEN_STROKE_1, SCREEN_STROKE_2, SCREEN_STROKE_3 } from './screen-strokes'
 import type { KeyTop } from '@/lib/svg/key-tops'
 import { useEditorStore } from '@/store/editor-store'
 import LegendView from './LegendView'
@@ -32,19 +32,30 @@ export function isDark(colour: string): boolean {
 
 /**
  * The top face of a keycap (key-tops.ts): a rounded outline, light on a dark
- * cap and dark on a light one, with a faint tint, so it shows on any colour.
+ * cap and dark on a light one, with a faint tint, over a thin halo in the
+ * other colour, so it shows on any cap colour and over pictures and legends.
  */
 export const KeyTopOutline = memo(function KeyTopOutline({ keyModel, top }: { keyModel: DesignKey; top: KeyTop }) {
-  const ink = isDark(useCapFill(keyModel)) ? '#ffffff' : '#000000'
+  const dark = isDark(useCapFill(keyModel))
+  const ink = dark ? '#ffffff' : '#000000'
+  const halo = dark ? '#000000' : '#ffffff'
   const { x, y, w, h } = top.box
   return (
-    <rect
-      data-key-top={keyModel.id}
-      x={x} y={y} width={w} height={h} rx={top.r}
-      fill={ink} fillOpacity={0.05}
-      className={SCREEN_STROKE_1}
-      stroke={ink} strokeOpacity={0.3} strokeWidth={1} vectorEffect="non-scaling-stroke"
-    />
+    <g data-key-top-for={keyModel.id}>
+      <rect
+        data-key-top-halo={keyModel.id}
+        x={x} y={y} width={w} height={h} rx={top.r}
+        fill="none" className={SCREEN_STROKE_3}
+        stroke={halo} strokeOpacity={0.5} strokeWidth={3} vectorEffect="non-scaling-stroke"
+      />
+      <rect
+        data-key-top={keyModel.id}
+        x={x} y={y} width={w} height={h} rx={top.r}
+        fill={ink} fillOpacity={0.05}
+        className={SCREEN_STROKE_1}
+        stroke={ink} strokeOpacity={0.45} strokeWidth={1} vectorEffect="non-scaling-stroke"
+      />
+    </g>
   )
 })
 
@@ -210,6 +221,8 @@ export const KeySelectionOutline = memo(function KeySelectionOutline({ keyModel 
       fill="none"
       stroke="#3b82f6"
       strokeWidth={2}
+      className={SCREEN_STROKE_2}
+      vectorEffect="non-scaling-stroke"
     />
   )
 })
