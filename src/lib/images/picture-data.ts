@@ -18,13 +18,25 @@ export const MAX_PICTURE_BYTES = 750_000
 export const MAX_DESIGN_PICTURE_BYTES = 40_000_000
 export const MAX_PICTURE_NAME = 200
 
-const SRC = /^data:(image\/png|image\/jpeg);base64,([A-Za-z0-9+/]*={0,2})$/
-/** Longest data URL a picture within MAX_PICTURE_BYTES can have. */
-const MAX_SRC_LENGTH = 'data:image/jpeg;base64,'.length + Math.ceil(MAX_PICTURE_BYTES / 3) * 4
+/** How large a stored picture may be: pixels on its longest side, and bytes of file data. */
+export interface PictureLimits {
+  side: number
+  bytes: number
+}
 
-/** The declared type and the bytes of a stored picture, or null if it is not a base64 PNG/JPEG data URL. */
-export function decodePictureSrc(src: string): { type: PictureType; bytes: Uint8Array } | null {
-  if (src.length > MAX_SRC_LENGTH) return null
+/** A picture layer on a key. */
+export const KEY_PICTURE_LIMITS: PictureLimits = { side: MAX_PICTURE_SIDE, bytes: MAX_PICTURE_BYTES }
+
+const SRC = /^data:(image\/png|image\/jpeg);base64,([A-Za-z0-9+/]*={0,2})$/
+/** Longest data URL a picture of `bytes` bytes can have. */
+const maxSrcLength = (bytes: number): number => 'data:image/jpeg;base64,'.length + Math.ceil(bytes / 3) * 4
+
+/**
+ * The declared type and the bytes of a stored picture, or null if it is not a
+ * base64 PNG/JPEG data URL (of at most `maxBytes` bytes).
+ */
+export function decodePictureSrc(src: string, maxBytes: number = MAX_PICTURE_BYTES): { type: PictureType; bytes: Uint8Array } | null {
+  if (src.length > maxSrcLength(maxBytes)) return null
   const m = SRC.exec(src)
   if (!m) return null
   let binary: string
@@ -93,22 +105,27 @@ export function pictureHeader(bytes: Uint8Array): PictureHeader | null {
   return pngHeader(bytes) ?? jpegHeader(bytes)
 }
 
+/** A byte count as people read it: "750 kB", "6 MB". */
+export function formatBytes(bytes: number): string {
+  return bytes >= 1_000_000 ? `${Math.round(bytes / 100_000) / 10} MB` : `${Math.round(bytes / 1000)} kB`
+}
+
 /**
  * Why a picture cannot be stored with a design, or null when it can: its
  * data must be a PNG or JPEG within the size limits whose own header agrees
  * with the declared type and pixel size.
  */
-export function pictureProblem(picture: PictureData): string | null {
+export function pictureProblem(picture: PictureData, limits: PictureLimits = KEY_PICTURE_LIMITS): string | null {
   if (picture.name.length > MAX_PICTURE_NAME) return 'its name is too long'
-  if (picture.src.length > MAX_SRC_LENGTH) return `it is larger than ${Math.round(MAX_PICTURE_BYTES / 1000)} kB`
-  const decoded = decodePictureSrc(picture.src)
+  if (picture.src.length > maxSrcLength(limits.bytes)) return `it is larger than ${formatBytes(limits.bytes)}`
+  const decoded = decodePictureSrc(picture.src, limits.bytes)
   if (!decoded) return 'it is not a PNG or JPEG data URL'
-  if (decoded.bytes.length > MAX_PICTURE_BYTES) return `it is larger than ${Math.round(MAX_PICTURE_BYTES / 1000)} kB`
+  if (decoded.bytes.length > limits.bytes) return `it is larger than ${formatBytes(limits.bytes)}`
   const header = pictureHeader(decoded.bytes)
   if (!header) return 'its data is not a PNG or JPEG image'
   if (header.type !== decoded.type) return 'its data does not match its declared type'
   if (header.width < 1 || header.height < 1) return 'it has no pixels'
-  if (header.width > MAX_PICTURE_SIDE || header.height > MAX_PICTURE_SIDE) return `it is larger than ${MAX_PICTURE_SIDE} pixels`
+  if (header.width > limits.side || header.height > limits.side) return `it is larger than ${limits.side} pixels`
   if (picture.width !== header.width || picture.height !== header.height) return 'its size does not match its data'
   return null
 }

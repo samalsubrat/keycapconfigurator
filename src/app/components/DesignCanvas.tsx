@@ -1,11 +1,12 @@
 'use client'
 
-import React, { useCallback, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useId, useMemo, useRef, useState } from 'react'
 import { isLayerId } from '@/lib/layers'
 import { DESIGN_PREFIX, type DesignLegend, type DesignModel } from '@/lib/svg/design-model'
 import { numbers } from '@/lib/svg/geometry'
 import { KEY_TOPS_LAYER_ID, type KeyTop } from '@/lib/svg/key-tops'
 import { editorStore, useEditorStore } from '@/store/editor-store'
+import { BoardPictureContext, BoardPictureDef } from './BoardPictureView'
 import { KeyCap, KeyContent, KeySelectionOutline, KeyTopOutline } from './KeyViews'
 import SvgNodeView from './SvgNodeView'
 import { useLayerDrag } from './use-layer-drag'
@@ -130,6 +131,7 @@ const DesignCanvas = ({ model, tops }: DesignCanvasProps) => {
   const contentRef = useRef<HTMLDivElement>(null)
   const zoom = useCanvasZoom(viewportRef, contentRef)
   const consumePan = zoom.consumeClick
+  const boardPictureId = useId()
 
   const handleClick = useCallback((e: React.MouseEvent<SVGSVGElement>) => {
     // The click that ends a drag or a pan belongs to it.
@@ -191,6 +193,7 @@ const DesignCanvas = ({ model, tops }: DesignCanvasProps) => {
             <defs>
               <style>{model.css}</style>
               <style>{SCREEN_STROKE_CSS}</style>
+              <BoardPictureDef id={boardPictureId} />
             </defs>
             <g data-layer="keys">
               {paintOrder.map(key => (
@@ -207,11 +210,13 @@ const DesignCanvas = ({ model, tops }: DesignCanvasProps) => {
                 <SvgNodeView key={i} node={node} prefix={DESIGN_PREFIX} />
               ))}
             </g>
-            <g data-layer="legends">
-              {model.keys.map(key => (
-                <KeyContent key={key.id} keyModel={key} interactive />
-              ))}
-            </g>
+            <BoardPictureContext.Provider value={boardPictureId}>
+              <g data-layer="legends">
+                {model.keys.map(key => (
+                  <KeyContent key={key.id} keyModel={key} interactive />
+                ))}
+              </g>
+            </BoardPictureContext.Provider>
             <KeycapUnits model={model} />
             {/* Above everything on the keys (only the selection outlines are higher), so the face's edge shows over artwork. */}
             {tops && <KeyTops model={model} tops={tops} />}

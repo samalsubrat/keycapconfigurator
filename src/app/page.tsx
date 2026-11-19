@@ -7,6 +7,7 @@ import RightBar from "./components/RightBar";
 import { loadFontCatalog } from "@/lib/fonts/font-store";
 import { commandOf, isOwnedByControl, runCommand } from "@/lib/keyboard-shortcuts";
 import { useDesignAutosave } from "@/lib/persistence/use-design-autosave";
+import { BOARD_PICTURE_LAYER_ID } from "@/lib/board-picture";
 import { composeDesign } from "@/lib/layers";
 import { keyOfSlot, slotMap } from "@/lib/slot-map";
 import { resolveSelection } from "@/lib/selection";
@@ -28,6 +29,7 @@ export default function Home() {
   const selection = useEditorStore(s => s.selection);
   const layerEdits = useEditorStore(s => s.layers);
   const keyboard = useEditorStore(s => s.keyboard);
+  const boardPictureName = useEditorStore(s => s.boardPicture?.name ?? null);
   const sheet = sheetOfPage(activePage);
 
   // The artwork as parsed, and the design as edited: the artwork with the
@@ -42,8 +44,15 @@ export default function Home() {
     if (!models || !design) return [];
     if (sheet) return buildTemplateLayers(models.templates[sheet]);
     // The keycap tops are a guide: one layer, first, to show or hide them all.
-    return [{ id: KEY_TOPS_LAYER_ID, name: 'Keycap tops', type: 'layer' as const }, ...buildDesignLayers(design)];
-  }, [models, design, sheet]);
+    // The board picture lies over every key: one layer, after them, while there is one.
+    return [
+      { id: KEY_TOPS_LAYER_ID, name: 'Keycap tops', type: 'layer' as const },
+      ...(boardPictureName !== null
+        ? [{ id: BOARD_PICTURE_LAYER_ID, name: `Board picture · ${boardPictureName || 'picture'}`, type: 'layer' as const, kind: 'image' as const }]
+        : []),
+      ...buildDesignLayers(design),
+    ];
+  }, [models, design, sheet, boardPictureName]);
 
   // Layers that stand for the current selection: the design ids themselves on
   // the design page, the slots of the selected keys on a template page.
@@ -61,7 +70,7 @@ export default function Home() {
     const { select } = editorStore.getState();
     if (!sheet) {
       const designIds = ids.flatMap(id => designIdsOfLayer(design, id));
-      // A guide layer (the keycap tops) selects nothing, and leaves the selection as it is.
+      // A layer that is not part of a key (the keycap tops, the board picture) selects nothing, and leaves the selection as it is.
       if (ids.length > 0 && designIds.length === 0) return;
       select(designIds);
       return;

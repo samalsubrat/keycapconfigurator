@@ -3,7 +3,8 @@
 import React, { useState } from 'react'
 import { Download } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { ExportError, exportTemplateSvg, fontsNeeded, iconsNeeded, shapingNeeded } from '@/lib/export/export-template'
+import { BOARD_PICTURE_LAYER_ID, boardPictureSlices } from '@/lib/board-picture'
+import { ExportError, exportTemplateSvg, fontsNeeded, iconsNeeded, keysExported, shapingNeeded } from '@/lib/export/export-template'
 import { ensureShaper } from '@/lib/fonts/shaping'
 import { ensureFont, getLoadedFont } from '@/lib/fonts/font-store'
 import { ensureIcon, getLoadedIcon } from '@/lib/icons/lucide'
@@ -33,7 +34,7 @@ const ExportButton = ({ models, sheet }: { models: SvgModels; sheet: SheetId }) 
     setBusy(true)
     setProblems([])
     try {
-      const { overrides, theme, layers, keyboard, hiddenIds } = editorStore.getState()
+      const { overrides, theme, layers, keyboard, hiddenIds, boardPicture } = editorStore.getState()
       const input = {
         source: models.templateSources[sheet],
         template: models.templates[sheet],
@@ -57,7 +58,17 @@ const ExportButton = ({ models, sheet }: { models: SvgModels; sheet: SheetId }) 
         setProblems(failed.map(m => `Not available: ${m}`))
         return
       }
-      download(exportTemplateSvg(input), `${sheet}-legends.svg`)
+      // Each key's piece of the board picture, cut from it at its own resolution.
+      let boardSlices: Awaited<ReturnType<typeof boardPictureSlices>> | undefined
+      if (boardPicture && !hiddenIds.includes(BOARD_PICTURE_LAYER_ID)) {
+        try {
+          boardSlices = await boardPictureSlices(boardPicture, keysExported(input))
+        } catch (err) {
+          setProblems([`The board picture could not be cut into keys: ${err instanceof Error ? err.message : String(err)}`])
+          return
+        }
+      }
+      download(exportTemplateSvg({ ...input, boardSlices }), `${sheet}-legends.svg`)
     } catch (err) {
       setProblems(err instanceof ExportError ? err.problems : [err instanceof Error ? err.message : String(err)])
     } finally {

@@ -1,4 +1,5 @@
 import type { ElementOverrides, SVGTheme } from '@/app/types'
+import type { BoardPictureSlice } from '@/lib/board-picture'
 import { variantKey, type FontStyle } from '@/lib/fonts/catalog'
 import { legendFontSpec, legendRuns, missingGlyphs, outlineRuns, pathBoxOf, runsNeedShaping } from '@/lib/fonts/legend-outline'
 import { shaperReady } from '@/lib/fonts/shaping'
@@ -27,7 +28,8 @@ import type { SvgNode } from '@/lib/svg/tree'
  * added icon layers) are written as lucide's own stroked shapes. Pictures are
  * embedded as <image> elements holding their PNG or JPEG data, cropped to
  * their key's outline with a <clipPath>. Each key's layers are written back
- * to front, as they are painted on screen.
+ * to front, as they are painted on screen, behind them its piece of the board
+ * picture (src/lib/board-picture.ts), cropped to its outline in the same way.
  *
  * `design` is the composed design (the artwork with the document's layer
  * changes, see src/lib/layers.ts).
@@ -54,6 +56,12 @@ export interface ExportInput {
   fontOf: FontLookup
   /** Loaded lucide icons, for icons replaced through their `icon` override. */
   iconOf: (name: string) => IconNode | undefined
+  /**
+   * Each key's piece of the board picture, by key id (boardPictureSlices),
+   * cut beforehand because cutting needs the browser's canvas. Leave it out
+   * when there is no board picture or its layer is hidden.
+   */
+  boardSlices?: ReadonlyMap<string, BoardPictureSlice>
 }
 
 export interface FontNeed {
@@ -64,6 +72,11 @@ export interface FontNeed {
 
 function visiblePlacements(input: Pick<ExportInput, 'design' | 'template' | 'slotMap' | 'hiddenIds'>): SlotPlacement[] {
   return placeOnTemplate(input.design, input.template, input.slotMap).filter(p => !input.hiddenIds.has(p.key.id))
+}
+
+/** The keys an export of this sheet prints (hidden keys are left out), for cutting the board picture first. */
+export function keysExported(input: Pick<ExportInput, 'design' | 'template' | 'slotMap' | 'hiddenIds'>): DesignKey[] {
+  return visiblePlacements(input).map(p => p.key)
 }
 
 /** The font variants an export of this sheet needs, so they can be loaded first. */
@@ -264,6 +277,24 @@ function serializeImage(image: DesignImage, key: DesignKey, transform: string, o
   ].join('\n')
 }
 
+/** A key's piece of the board picture, cropped to the key's outline like its pictures. */
+function serializeBoardSlice(slice: BoardPictureSlice, key: DesignKey): string {
+  return [
+    `      <g${attrs([['clip-path', `url(#${clipIdOf(key)})`]])}>`,
+    `        <image${attrs([
+      ['id', `${key.id}-board`],
+      ['x', r3(slice.box.x)],
+      ['y', r3(slice.box.y)],
+      ['width', r3(slice.box.w)],
+      ['height', r3(slice.box.h)],
+      ['preserveAspectRatio', 'none'],
+      ['opacity', slice.opacity !== 100 ? r3(slice.opacity / 100) : undefined],
+      ['xlink:href', slice.src],
+    ])}/>`,
+    '      </g>',
+  ].join('\n')
+}
+
 export function exportTemplateSvg(input: ExportInput): string {
   const { design, template, overrides, theme, hiddenIds, fontOf } = input
   const problems: string[] = []
@@ -274,6 +305,11 @@ export function exportTemplateSvg(input: ExportInput): string {
     const { key, slot } = placement
     const parts: string[] = []
     let clipped = false
+    const boardSlice = input.boardSlices?.get(key.id)
+    if (boardSlice) {
+      parts.push(serializeBoardSlice(boardSlice, key))
+      clipped = true
+    }
     for (const part of key.parts) {
       if (part.kind === 'image') {
         const { image } = part

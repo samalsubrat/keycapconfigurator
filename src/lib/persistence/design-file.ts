@@ -1,10 +1,12 @@
-import type { AddedLayer, ElementOverrides, ElementStyleOverride, KeyLayers, LayerEdits, SVGTheme } from '@/app/types'
+import type { AddedLayer, BoardPicture, ElementOverrides, ElementStyleOverride, KeycapProfile, KeyLayers, LayerEdits, SVGTheme } from '@/app/types'
+import { BOARD_PICTURE_LIMITS } from '@/lib/board-picture'
 import { isIconName } from '@/lib/icons/lucide'
 import { MAX_DESIGN_PICTURE_BYTES, pictureBytes, pictureProblem } from '@/lib/images/picture-data'
 import { DEFAULT_KEYBOARD, keyOfSubLegend, subLegendId, type KeyboardSettings } from '@/lib/keyboard/apply'
 import { positionOfKey } from '@/lib/keyboard/board'
 import { layoutById } from '@/lib/keyboard/layouts'
 import { composeDesign, MAX_ADDED_LAYERS, parseAddedId, pictureLayer } from '@/lib/layers'
+import { DEFAULT_PROFILE, isKeycapProfile } from '@/lib/profiles'
 import type { DesignModel } from '@/lib/svg/design-model'
 
 /**
@@ -13,15 +15,17 @@ import type { DesignModel } from '@/lib/svg/design-model'
  * a restored session can never disagree.
  *
  * Only the document is saved (name, theme, overrides, layer changes with
- * their pictures, Language and Sub-legend). Selection, hidden layers, the
- * active page and undo history are view state and stay out.
+ * their pictures, Language and Sub-legend, keycap profile, board picture).
+ * Selection, hidden layers, the active page and undo history are view state
+ * and stay out.
  *
- * Versions: 1 had no `layers`; 2 added it; 3 added `keyboard`.
+ * Versions: 1 had no `layers`; 2 added it; 3 added `keyboard`; 4 added
+ * `profile` and `boardPicture`.
  */
 
 export const DESIGN_FILE_FORMAT = 'keycap-configurator.design'
 /** Bump when the shape changes, and add a step to `migrate`. */
-export const DESIGN_FILE_VERSION = 3
+export const DESIGN_FILE_VERSION = 4
 
 export interface SavedDesign {
   name: string
@@ -29,11 +33,26 @@ export interface SavedDesign {
   overrides: ElementOverrides
   layers: LayerEdits
   keyboard: KeyboardSettings
+  profile: KeycapProfile
+  boardPicture: BoardPicture | null
 }
 
-interface DesignFileV3 extends SavedDesign {
+interface DesignFileV4 extends SavedDesign {
   format: typeof DESIGN_FILE_FORMAT
-  version: 3
+  version: 4
+}
+
+/** The saved part of the editor's state: what autosave and "Save file" write. */
+export function savedDesignOf(state: Omit<SavedDesign, 'name'> & { designName: string }): SavedDesign {
+  return {
+    name: state.designName,
+    theme: state.theme,
+    overrides: state.overrides,
+    layers: state.layers,
+    keyboard: state.keyboard,
+    profile: state.profile,
+    boardPicture: state.boardPicture,
+  }
 }
 
 export type ElementKind = 'key' | 'legend' | 'icon' | 'image'
@@ -55,14 +74,16 @@ export function elementKindOf(model: DesignModel): ElementKindOf {
 }
 
 export function serializeDesign(design: SavedDesign): string {
-  const file: DesignFileV3 = {
+  const file: DesignFileV4 = {
     format: DESIGN_FILE_FORMAT,
-    version: 3,
+    version: 4,
     name: design.name,
     theme: design.theme,
     overrides: design.overrides,
     layers: design.layers,
     keyboard: design.keyboard,
+    profile: design.profile,
+    boardPicture: design.boardPicture,
   }
   return JSON.stringify(file, null, 2)
 }
@@ -147,6 +168,14 @@ function migrate(file: Record<string, unknown>, version: number): Record<string,
     if (Object.hasOwn(current, 'keyboard')) throw new Invalid('unknown field "keyboard"')
     current = { ...current, version: 3, keyboard: { ...DEFAULT_KEYBOARD } }
     v = 3
+  }
+  if (v === 3) {
+    // Version 3 had no keycap profile (the default one) and no board picture.
+    for (const name of ['profile', 'boardPicture']) {
+      if (Object.hasOwn(current, name)) throw new Invalid(`unknown field "${name}"`)
+    }
+    current = { ...current, version: 4, profile: DEFAULT_PROFILE, boardPicture: null }
+    v = 4
   }
   if (v === DESIGN_FILE_VERSION) return current
   throw new Invalid(`no migration from version ${version}`)
@@ -309,6 +338,47 @@ function readKeyboard(value: unknown): { keyboard: KeyboardSettings; droppedIds:
   return { keyboard: { language: read('language'), subLegend: read('subLegend') }, droppedIds }
 }
 
+const MAX_PROFILE_ID = 100
+
+/**
+ * The keycap profile. A profile this version of the app does not have is
+ * replaced by the default one and listed with the left-out ids.
+ */
+function readProfile(value: unknown): { profile: KeycapProfile; droppedIds: string[] } {
+  if (isKeycapProfile(value)) return { profile: value, droppedIds: [] }
+  if (typeof value !== 'string' || value === '' || value.length > MAX_PROFILE_ID) throw new Invalid('"profile" must be a keycap profile')
+  return { profile: DEFAULT_PROFILE, droppedIds: [value] }
+}
+
+const BOARD_PICTURE_FIELDS = ['src', 'width', 'height', 'name', 'box', 'opacity']
+const BOX_FIELDS = ['x', 'y', 'w', 'h']
+
+/** The board picture, or null. Its data is checked like any picture's, against the board picture's limits. */
+function readBoardPicture(value: unknown): BoardPicture | null {
+  if (value === null) return null
+  if (!isRecord(value)) throw new Invalid('"boardPicture" must be an object or null')
+  for (const name of Object.keys(value)) {
+    if (!BOARD_PICTURE_FIELDS.includes(name)) throw new Invalid(`boardPicture has an unknown field "${name}"`)
+  }
+  const { src, width, height, name, box, opacity } = value
+  if (typeof src !== 'string' || !isFiniteNumber(width) || !isFiniteNumber(height) || typeof name !== 'string') {
+    throw new Invalid('boardPicture is not a complete picture')
+  }
+  if (!isRecord(box)) throw new Invalid('boardPicture.box must be an object')
+  for (const field of Object.keys(box)) {
+    if (!BOX_FIELDS.includes(field)) throw new Invalid(`boardPicture.box has an unknown field "${field}"`)
+  }
+  const { x, y, w, h } = box
+  if (!isFiniteNumber(x) || !isFiniteNumber(y) || !isPositive(w) || !isPositive(h)) {
+    throw new Invalid('boardPicture.box must hold x, y and a positive w and h')
+  }
+  if (!isFiniteNumber(opacity) || opacity < 0 || opacity > 100) throw new Invalid('boardPicture.opacity must be from 0 to 100')
+  const picture: BoardPicture = { src, width, height, name, box: { x, y, w, h }, opacity }
+  const problem = pictureProblem(picture, BOARD_PICTURE_LIMITS)
+  if (problem) throw new Invalid(`boardPicture cannot be used: ${problem}`)
+  return picture
+}
+
 /**
  * Read a saved design, checking every value. A file that is not a design,
  * comes from a newer version, or has a malformed value is refused as a whole
@@ -339,18 +409,20 @@ export function parseDesign(text: string, base: DesignModel): ParseResult {
   try {
     const file = migrate(data, version)
     for (const name of Object.keys(file)) {
-      if (!['format', 'version', 'name', 'theme', 'overrides', 'layers', 'keyboard'].includes(name)) throw new Invalid(`unknown field "${name}"`)
+      if (!['format', 'version', 'name', 'theme', 'overrides', 'layers', 'keyboard', 'profile', 'boardPicture'].includes(name)) throw new Invalid(`unknown field "${name}"`)
     }
     const name = file.name
     if (typeof name !== 'string' || name.length > MAX_NAME) throw new Invalid('"name" must be text')
     const theme = readTheme(file.theme)
     const keyboard = readKeyboard(file.keyboard)
+    const profile = readProfile(file.profile)
+    const boardPicture = readBoardPicture(file.boardPicture)
     const read = readLayers(file.layers, base)
     const { overrides, droppedIds } = readOverrides(file.overrides, elementKindOf(composeDesign(base, read.layers, keyboard.keyboard)))
     return {
       ok: true,
-      design: { name, theme, overrides, layers: read.layers, keyboard: keyboard.keyboard },
-      droppedIds: [...keyboard.droppedIds, ...read.droppedIds, ...droppedIds],
+      design: { name, theme, overrides, layers: read.layers, keyboard: keyboard.keyboard, profile: profile.profile, boardPicture },
+      droppedIds: [...keyboard.droppedIds, ...profile.droppedIds, ...read.droppedIds, ...droppedIds],
     }
   } catch (err) {
     return { ok: false, error: `The design file is invalid: ${err instanceof Error ? err.message : String(err)}.` }

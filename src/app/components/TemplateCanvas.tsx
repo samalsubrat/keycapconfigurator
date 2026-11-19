@@ -1,6 +1,6 @@
 'use client'
 
-import React, { memo, useMemo } from 'react'
+import React, { memo, useId, useMemo } from 'react'
 import { slotMap } from '@/lib/slot-map'
 import { keyFill, resolveSelection } from '@/lib/selection'
 import type { DesignKey, DesignModel } from '@/lib/svg/design-model'
@@ -9,6 +9,7 @@ import { placeOnTemplate, type SlotPlacement } from '@/lib/svg/template-placemen
 import { groupLayerId, SHEETS, type TemplateModel, type TemplateSlot } from '@/lib/svg/template-model'
 import type { SvgNode } from '@/lib/svg/tree'
 import { useEditorStore } from '@/store/editor-store'
+import { BoardPictureContext, BoardPictureDef } from './BoardPictureView'
 import { KeyContent } from './KeyViews'
 import SvgNodeView from './SvgNodeView'
 
@@ -70,6 +71,7 @@ const TemplateCanvas = ({ design, template }: TemplateCanvasProps) => {
   const prefix = SHEETS[template.sheet].prefix
   const selection = useEditorStore(s => s.selection)
   const slotsLayerHidden = useEditorStore(s => s.hiddenIds.includes(`${template.sheet}:slots`))
+  const boardPictureId = useId()
 
   const placements = useMemo(() => placeOnTemplate(design, template, slotMap), [design, template])
   const keyBySlot = useMemo(() => new Map(placements.map(p => [p.slot.id, p.key])), [placements])
@@ -99,6 +101,7 @@ const TemplateCanvas = ({ design, template }: TemplateCanvasProps) => {
           <style>{template.css}</style>
           {/* The legends keep their design classes, so the design stylesheet comes along (namespaced). */}
           <style>{design.css}</style>
+          <BoardPictureDef id={boardPictureId} />
         </defs>
 
         {template.groups.map(group => {
@@ -119,11 +122,14 @@ const TemplateCanvas = ({ design, template }: TemplateCanvasProps) => {
           )
         })}
 
-        <g data-layer="legends">
-          {placements.map(placement => (
-            <SlotContent key={placement.key.id} placement={placement} />
-          ))}
-        </g>
+        {/* Each key's part of the board picture goes into its slot with the key's content. */}
+        <BoardPictureContext.Provider value={boardPictureId}>
+          <g data-layer="legends">
+            {placements.map(placement => (
+              <SlotContent key={placement.key.id} placement={placement} />
+            ))}
+          </g>
+        </BoardPictureContext.Provider>
 
         {/* Editor only: an outline where a spare slot (no key) is, since it is unpainted. */}
         <g data-layer="spare-slots" pointerEvents="none">

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaultTheme } from '@/app/types'
 import { createEditorStore } from '@/store/editor-store'
+import { fixturePicture } from '@/test/fixture-picture'
 import { loadDesignModel } from '@/test/fixtures'
 import { AUTOSAVE_DELAY_MS, AUTOSAVE_KEY, UNREADABLE_KEY, restoreAutosave, startAutosave, type DesignStorage } from './autosave'
 import { serializeDesign } from './design-file'
@@ -51,6 +52,25 @@ describe('autosave', () => {
     autosave.flush()
     expect(JSON.parse(storage.data.get(AUTOSAVE_KEY) ?? '{}').name).toBe('Ocean')
     autosave.stop()
+  })
+
+  it('saves the keycap profile and the board picture, and brings them back', () => {
+    const store = createEditorStore()
+    const storage = memoryStorage()
+    const autosave = startAutosave(store, storage)
+    store.getState().setProfile('xda')
+    vi.advanceTimersByTime(AUTOSAVE_DELAY_MS)
+    expect(JSON.parse(storage.data.get(AUTOSAVE_KEY) ?? '{}')).toMatchObject({ profile: 'xda', boardPicture: null })
+
+    const boardPicture = { ...fixturePicture(40, 20), box: { x: 0, y: 0, w: 400, h: 200 }, opacity: 75 }
+    store.getState().applyPatch(draft => { draft.boardPicture = boardPicture })
+    vi.advanceTimersByTime(AUTOSAVE_DELAY_MS)
+    expect(JSON.parse(storage.data.get(AUTOSAVE_KEY) ?? '{}').boardPicture).toEqual(boardPicture)
+    autosave.stop()
+
+    const next = createEditorStore()
+    expect(restoreAutosave(next, storage, artwork)).toEqual({ status: 'restored', droppedIds: [] })
+    expect(next.getState()).toMatchObject({ profile: 'xda', boardPicture })
   })
 
   it('saves layer changes, with the layers in the saved design', () => {
@@ -110,6 +130,8 @@ describe('restore', () => {
       overrides: { 'svg-text-31': { text: 'Ä' }, 'svg-text-9999': { text: 'gone' } },
       layers: {},
       keyboard: { language: null, subLegend: null },
+      profile: 'cherry',
+      boardPicture: null,
     }))
     expect(restoreAutosave(store, storage, artwork)).toEqual({ status: 'restored', droppedIds: ['svg-text-9999'] })
     const state = store.getState()

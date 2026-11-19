@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { defaultTheme } from '@/app/types'
+import { fixturePicture } from '@/test/fixture-picture'
 import { COALESCE_WINDOW_MS, createEditorStore } from './editor-store'
 
 function setup() {
@@ -203,6 +204,8 @@ describe('editor store design documents', () => {
     overrides: { 'svg-text-31': { text: 'Ä' } },
     layers: {},
     keyboard: { language: null, subLegend: null },
+    profile: 'cherry' as const,
+    boardPicture: null,
   }
 
   it('opens a design as one undo step, keeping the name across undo', () => {
@@ -245,6 +248,30 @@ describe('editor store design documents', () => {
     store.getState().redo()
     expect(store.getState().layers).toEqual({ 'key-r4c02': { added: [{ id: 'key-r4c02-add1', kind: 'text' }] } })
     expect(store.getState().overrides).toEqual({ 'key-r4c02-add1': { text: 'Hi' } })
+  })
+
+  it('changes the keycap profile as one undo step', () => {
+    const store = createEditorStore()
+    expect(store.getState().profile).toBe('cherry')
+    store.getState().setProfile('dsa')
+    expect(store.getState().profile).toBe('dsa')
+    expect(store.getState().history.past).toHaveLength(1)
+    store.getState().undo()
+    expect(store.getState().profile).toBe('cherry')
+    store.getState().redo()
+    expect(store.getState().profile).toBe('dsa')
+  })
+
+  it('opens and restores the profile and the board picture with the design', () => {
+    const store = createEditorStore()
+    const boardPicture = { ...fixturePicture(40, 20), box: { x: 0, y: 0, w: 400, h: 200 }, opacity: 50 }
+    store.getState().importDesign({ ...opened, profile: 'mda', boardPicture })
+    expect(store.getState()).toMatchObject({ profile: 'mda', boardPicture })
+    store.getState().undo()
+    expect(store.getState()).toMatchObject({ profile: 'cherry', boardPicture: null })
+    store.getState().restoreDesign({ ...opened, profile: 'oem', boardPicture })
+    expect(store.getState()).toMatchObject({ profile: 'oem', boardPicture })
+    expect(store.getState().history.past).toHaveLength(0)
   })
 
   it('replaces and restores the layers of an opened design', () => {

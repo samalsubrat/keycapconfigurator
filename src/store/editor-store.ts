@@ -3,9 +3,10 @@ import { useStore } from 'zustand'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import {
   defaultTheme,
-  type ElementOverrides, type ElementStyleOverride, type LayerEdits, type PageId, type SVGTheme,
+  type BoardPicture, type ElementOverrides, type ElementStyleOverride, type KeycapProfile, type LayerEdits, type PageId, type SVGTheme,
 } from '@/app/types'
 import { DEFAULT_KEYBOARD, type KeyboardSettings } from '@/lib/keyboard/apply'
+import { DEFAULT_PROFILE } from '@/lib/profiles'
 import { DEFAULT_HIDDEN_LAYER_IDS } from '@/lib/svg/template-model'
 
 enablePatches()
@@ -18,6 +19,10 @@ export interface EditorDocument {
   layers: LayerEdits
   /** The Language and Sub-legend settings (src/lib/keyboard/apply.ts). */
   keyboard: KeyboardSettings
+  /** The keycap profile the design is for (src/lib/profiles.ts). */
+  profile: KeycapProfile
+  /** One picture over the whole board, or none (src/lib/board-picture.ts). */
+  boardPicture: BoardPicture | null
 }
 
 interface HistoryEntry {
@@ -62,7 +67,8 @@ export interface EditorState extends EditorDocument {
   /** Start from a saved design (autosave restore): replaces the document and clears history. */
   restoreDesign: (design: EditorDocument & { name: string }) => void
   /**
-   * The only way to change `theme`, `overrides`, `layers` and `keyboard`. The recipe mutates a
+   * The only way to change the document (`theme`, `overrides`, `layers`, `keyboard`, `profile`,
+   * `boardPicture`). The recipe mutates a
    * draft; the change is recorded as one undo step. Edits that share a
    * `coalesceKey` and follow each other within COALESCE_WINDOW_MS merge into
    * the previous step. With `gesture`, they merge however long ago the
@@ -95,14 +101,22 @@ export interface EditorState extends EditorDocument {
   setTheme: (patch: Partial<SVGTheme>) => void
   /** Change the Language or Sub-legend setting, as one undo step. */
   setKeyboard: (patch: Partial<KeyboardSettings>) => void
+  /** Change the keycap profile, as one undo step. */
+  setProfile: (profile: KeycapProfile) => void
 }
 
 export const COALESCE_WINDOW_MS = 500
 export const DEFAULT_DESIGN_NAME = 'Keycap Configurator'
 const HISTORY_LIMIT = 200
 
-const documentOf = (state: EditorDocument): EditorDocument =>
-  ({ theme: state.theme, overrides: state.overrides, layers: state.layers, keyboard: state.keyboard })
+const documentOf = (state: EditorDocument): EditorDocument => ({
+  theme: state.theme,
+  overrides: state.overrides,
+  layers: state.layers,
+  keyboard: state.keyboard,
+  profile: state.profile,
+  boardPicture: state.boardPicture,
+})
 
 export interface EditorStoreOptions {
   /** Clock used for coalescing; injectable for tests. */
@@ -118,6 +132,8 @@ export function createEditorStore(options: EditorStoreOptions = {}): StoreApi<Ed
     overrides: {},
     layers: {},
     keyboard: { ...DEFAULT_KEYBOARD },
+    profile: DEFAULT_PROFILE,
+    boardPicture: null,
     selection: [],
     hiddenIds: [...DEFAULT_HIDDEN_LAYER_IDS],
     showKeycapUnits: false,
@@ -131,18 +147,20 @@ export function createEditorStore(options: EditorStoreOptions = {}): StoreApi<Ed
 
     setNotice: notice => set({ notice }),
 
-    importDesign: ({ name, theme, overrides, layers, keyboard }) => {
+    importDesign: ({ name, theme, overrides, layers, keyboard, profile, boardPicture }) => {
       get().applyPatch(draft => {
         draft.theme = theme
         draft.overrides = overrides
         draft.layers = layers
         draft.keyboard = keyboard
+        draft.profile = profile
+        draft.boardPicture = boardPicture
       })
       set({ designName: name })
     },
 
-    restoreDesign: ({ name, theme, overrides, layers, keyboard }) => {
-      set({ theme, overrides, layers, keyboard, designName: name, history: { past: [], future: [] } })
+    restoreDesign: ({ name, theme, overrides, layers, keyboard, profile, boardPicture }) => {
+      set({ theme, overrides, layers, keyboard, profile, boardPicture, designName: name, history: { past: [], future: [] } })
     },
 
     applyPatch: (recipe, patchOptions) => {
@@ -261,6 +279,12 @@ export function createEditorStore(options: EditorStoreOptions = {}): StoreApi<Ed
     setKeyboard: patch => {
       get().applyPatch(draft => {
         draft.keyboard = { ...draft.keyboard, ...patch }
+      })
+    },
+
+    setProfile: profile => {
+      get().applyPatch(draft => {
+        draft.profile = profile
       })
     },
   }))

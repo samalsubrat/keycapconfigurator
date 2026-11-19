@@ -98,15 +98,18 @@ export function fixtureCodec(options: FixtureCodecOptions): PictureCodec & { cal
       return {
         width: options.width,
         height: options.height,
-        render: (width, height) => ({
-          opaque: () => options.opaque ?? true,
-          encode: async type => {
-            calls.push(`encode ${type} ${width}x${height}`)
-            const size = options.sizeOf?.(width, height, type)
-            const bytes = type === 'image/png' ? pngBytes(width, height, size) : jpegBytes(width, height, size)
-            return new Blob([bytes.slice().buffer], { type })
-          },
-        }),
+        render: (width, height, source) => {
+          if (source) calls.push(`crop ${source.x},${source.y} ${source.w}x${source.h} to ${width}x${height}`)
+          return {
+            opaque: () => options.opaque ?? true,
+            encode: async type => {
+              calls.push(`encode ${type} ${width}x${height}`)
+              const size = options.sizeOf?.(width, height, type)
+              const bytes = type === 'image/png' ? pngBytes(width, height, size) : jpegBytes(width, height, size)
+              return new Blob([bytes.slice().buffer], { type })
+            },
+          }
+        },
         close: () => { calls.push('close') },
       }
     },

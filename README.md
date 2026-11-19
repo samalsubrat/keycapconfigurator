@@ -25,7 +25,7 @@ pnpm dev          # http://localhost:3000
 
 - **Left panel:** undo/redo, the design name, **Save file** / **Open file**, **Language**, **Profile**, **Sub-legend** and **Keycap Units**, **Pages**, and **Layers** for the active page with the layer tools.
 - **Centre:** the canvas of the active page.
-- **Right panel:** Position, Layout, Character Fill, Key Colors, Typography, Picture and Icons for the selection. Controls are disabled when nothing is selected and show *Mixed* when the selected elements disagree.
+- **Right panel:** Position, Layout, Character Fill, Key Colors, Typography, Picture and Icons for the selection. Controls are disabled when nothing is selected and show *Mixed* when the selected elements disagree. **Board picture** works on the whole board, whatever is selected.
 
 Design page interactions:
 
@@ -74,22 +74,37 @@ A picture is a layer of its key. **Add picture** (in the layer tools or the righ
 - Position, Layout (X/Y, W/H), angle, flips, the arrow keys and the opacity field work on a picture. It has no colour, so Character Fill's colour is not applied to it.
 - With a picture layer selected on its own, the button becomes **Replace picture**; the placement is kept.
 
-Pictures are saved inside the design (file and autosave) as data. A browser keeps only a few megabytes per site, so a design with many pictures can outgrow the autosave; the app then says so, and **Save file** still holds everything. One design holds up to 40 MB of pictures.
+Pictures are saved inside the design (file and autosave) as data. A browser keeps only a few megabytes per site, so a design with many pictures can outgrow the autosave; the app then says so, and **Save file** still holds everything. One design holds up to 40 MB of pictures on keys.
+
+### Board picture
+
+One picture can be laid over the whole keyboard, so a single artwork wraps the set. **Add board picture** in the right panel's **Board picture** section takes PNG, JPEG or WebP files, read as pictures on keys are (decoded and drawn again, rotation applied, metadata dropped), but larger: at most 4,096 pixels on the longer side and 3 MB (`BOARD_PICTURE_LIMITS`; `src/lib/board-picture.ts`), so that the autosave, which a browser limits to about 5 MB per site, still holds the design. Larger uploads, up to 40 MB, are scaled down until they fit; an opaque picture too large as PNG is stored as JPEG.
+
+- It starts covering the area the keys cover, centred. **Fit** shows the whole picture over the board instead; **Fill** covers the board again. **X / Y** move it, measured from the top-left corner of the keys; **W / H** resize it, always in proportion; the **%** field sets its opacity. **Replace board picture** puts another picture in its place, covering the board, with the same opacity; the bin button removes it. Each of these is one undo step.
+- Every key shows the part of the picture under it, cropped to the key's outline, behind the key's own legends, icons and pictures. The gaps between keys show nothing.
+- The **Board picture** layer, under **Keycap tops** in the design page's Layers while there is a picture, shows or hides it everywhere (the template pages and the export too); clicking it selects nothing.
+- The template pages carry each key's part into the key's slot with the rest of its content (turned with it, for the two tall keys), so every slot shows its own piece.
+- The export cuts the picture into one piece per key: the whole pixels under the key's box, at the picture's own resolution and as PNG, so the cut loses nothing (a JPEG is not compressed a second time). Each piece is embedded as that key's `<image>` and cropped to its outline by the same `<clipPath>` as its pictures.
+
+On screen each canvas holds the picture once (an `<image>` in its `<defs>`) and every key shows it through a `<use>`, so the data is not repeated for every key.
 
 ### Saving
 
-The design (its name, Key Colors theme, Language and Sub-legend, every override, and the layers added, removed or reordered, with their pictures) is **autosaved** in this browser half a second after each change, and also when the tab is hidden or closed. It comes back on the next visit. Restoring is not an undo step.
+The design (its name, Key Colors theme, Language and Sub-legend, keycap **Profile**, board picture, every override, and the layers added, removed or reordered, with their pictures) is **autosaved** in this browser half a second after each change, and also when the tab is hidden or closed. It comes back on the next visit. Restoring is not an undo step.
 
 **Save file** downloads the same data as a JSON design file. **Open file** loads one as a single undo step. Both use one versioned format (`src/lib/persistence/design-file.ts`):
 
 - A file is checked field by field. A file that is not a design, comes from a newer version, or has an invalid value is refused whole.
 - Edits for elements the artwork no longer has are left out, and the app says how many.
 - A picture is accepted only if its data really is a PNG or JPEG of the size it claims, within the limits above.
-- The format has a version. Version 1 files (from before layers could be added) and version 2 files (from before Language and Sub-legend) still open.
-- A Language or Sub-legend layout this version of the app does not have is switched off, and the app says so.
+- The format has a version (4: `profile` and `boardPicture`). Version 1 files (from before layers could be added), version 2 files (from before Language and Sub-legend) and version 3 files (from before the profile and the board picture; they open as Cherry with no board picture) still open.
+- A Language or Sub-legend layout this version of the app does not have is switched off, and the app says so. A profile it does not have becomes Cherry, likewise.
+- The board picture is checked like any picture, against its own limits.
 - An autosave that cannot be read is kept aside under `keycap-configurator:design:unreadable` rather than overwritten.
 
 Selection, hidden layers and the active page are not saved.
+
+**Profile** (Cherry, OEM, DSA, XDA, MDA; `src/lib/profiles.ts`) is part of the document: each change is one undo step, and it is autosaved and written to design files as `"profile": "cherry"` and so on.
 
 **Keycap tops.** On the design page every key shows the top face of its keycap, the area legends are printed on, as a rounded outline: dark on light caps, light on dark ones. Its size is read from the templates, which draw each cap's top around its slot (37.3 units tall, 32 wide for 1u and wider for wider keys, corners rounded 2.8), and drawn 2 units bigger on every side (`TOP_FACE_GROW`; `src/lib/svg/key-tops.ts`). It is painted above the keys' legends, icons and pictures, so its edge shows over artwork that runs past it; only the selection outlines are above it. It is centred across the key and sits nearer its top edge, as a keycap's top does: a fifth of the free height above it, the rest below (`TOP_FACE_RAISE`). The templates' own guides are no help for the position: they sit up to about 4 units off their slot's centre, in all directions. The **Keycap tops** layer, first in the design page's Layers, shows or hides them all; clicking it selects nothing. It is a guide only: not saved, not an undo step, never exported.
 
@@ -158,9 +173,9 @@ So the app needs a Node server (`pnpm start`, not a static export) with outbound
 
 - Each slot rect gets `style="fill:…;stroke:…"` with its design key's colour, or `none` for a spare slot.
 - The sheet's sample legend group (R1-R2's placeholder "A") is removed.
-- One group, `id="Legends"`, is added before `</svg>`. It holds one sub-group per key (`id="key-r4c02"` and so on), moved into its slot (and turned with it, for the two tall keys; see Tall keys above). Every legend is an outlined `<path>` made with opentype.js, and icons are copied as paths with their styles written inline. A key's layers are written back to front, as they are painted on screen. A picture is an `<image>` holding its PNG or JPEG data (`xlink:href`, the form every SVG tool reads; the namespace is declared on the Legends group, and only when a picture is exported), inside a group cropped by a `<clipPath>` of its key's outline.
+- One group, `id="Legends"`, is added before `</svg>`. It holds one sub-group per key (`id="key-r4c02"` and so on), moved into its slot (and turned with it, for the two tall keys; see Tall keys above). Every legend is an outlined `<path>` made with opentype.js, and icons are copied as paths with their styles written inline. A key's layers are written back to front, as they are painted on screen. A picture is an `<image>` holding its PNG or JPEG data (`xlink:href`, the form every SVG tool reads; the namespace is declared on the Legends group, and only when a picture is exported), inside a group cropped by a `<clipPath>` of its key's outline. The key's piece of the board picture (`id="key-r4c02-board"`) is written the same way, behind its layers.
 
-Hidden design layers are left out. Sub-legends are outlined like every legend, and shaped text (see Languages and sub-legends) is outlined from HarfBuzz's glyphs. The export refuses, with a list of problems, if a font or the text shaper can't be loaded or a legend uses a character its font has no glyph for. It never prints placeholder boxes.
+Hidden design layers are left out (a hidden board picture too). Sub-legends are outlined like every legend, and shaped text (see Languages and sub-legends) is outlined from HarfBuzz's glyphs. The export refuses, with a list of problems, if a font or the text shaper can't be loaded or a legend uses a character its font has no glyph for. It never prints placeholder boxes.
 
 ## Architecture
 
@@ -179,7 +194,7 @@ public/*.svg ──parse once──▶ SvgNode tree ──▶ DesignModel / Temp
 
 1. **One source of truth.** `src/store/editor-store.ts` holds `activePage`, `theme`, `overrides`, `selection`, `hiddenIds`, `designName`, `notice` and the undo history. Components read it with `useEditorStore(selector)` and change it only through store actions. `page.tsx` composes the panels and holds no editor state.
 2. **Pages are state, not routes.** Switching pages is instant and keeps selection and edits.
-3. **Undo covers the document only.** `theme`, `overrides` and `layers` change only through `applyPatch` (or `setOverride`, `updateOverrides` and `setTheme`, which call it). Each call is recorded as Immer patches. Edits that share a coalesce key and follow each other within 500 ms merge into one step, so dragging a colour picker is one undo. A new edit clears the redo stack. Opening a design file is one step (`importDesign`); restoring the autosave starts a fresh history (`restoreDesign`). Selection, hidden layers, the active page, the design name and view options are never in history.
+3. **Undo covers the document only.** `theme`, `overrides`, `layers`, `keyboard`, `profile` and `boardPicture` change only through `applyPatch` (or `setOverride`, `updateOverrides` and `setTheme`, which call it). Each call is recorded as Immer patches. Edits that share a coalesce key and follow each other within 500 ms merge into one step, so dragging a colour picker is one undo. A new edit clears the redo stack. Opening a design file is one step (`importDesign`); restoring the autosave starts a fresh history (`restoreDesign`). Selection, hidden layers, the active page, the design name and view options are never in history.
 4. **Templates are derived views.** No legend or style data is stored per template. A template page renders the template artwork plus the design's own layer components, carried into slots by `placeOnTemplate()`, whose `transform` the template page and the export both use.
 5. **Matching goes only through `src/lib/slot-map.json`.** Never match design keys to slots by label text or by array index. The map is generated by `pnpm audit:svg`, and `src/lib/slot-map.test.ts` fails if it is stale, if a key has no slot, if two keys share a slot, or if a slot is unreferenced. Legitimate exceptions go in `src/lib/slot-map.allowlist.json`, each with a reason.
 6. **Parse once, render per key.** SVGs are fetched and parsed once (`use-svg-models.ts`) into plain trees. Canvases render memoised per-key components (`KeyViews.tsx`, `LegendView.tsx`), each subscribed to its own slice of the store, so an edit re-renders only what it touches. SVG strings are never re-injected.
@@ -216,6 +231,8 @@ Slot labels ("R2", "R1-1.25", "ADD", …) are drawn as line work in the template
 | `src/lib/selection.ts` | Selection resolution, mixed values, legend transforms |
 | `src/lib/legend-geometry.ts` | Position, align and resize of artwork groups; Fit and Fill of pictures |
 | `src/lib/layers.ts` | Layers of a key: composing the edited design, add, delete, restack, replace picture |
+| `src/lib/board-picture.ts` | The board picture: placing it, its part under each key, its commands, cutting it per key for the export |
+| `src/lib/profiles.ts` | Keycap profiles |
 | `src/lib/images/` | Pictures: reading uploads into stored PNG/JPEG data, and checking stored data |
 | `src/lib/keyboard-shortcuts.ts` | Shortcut mapping and commands |
 | `src/lib/persistence/` | Design file format, autosave and restore |
@@ -239,7 +256,8 @@ Slot labels ("R2", "R1-1.25", "ADD", …) are drawn as line work in the template
 
 ## Not implemented yet
 
-- **Profile.** The left panel keeps the choice, but no other keycap profiles exist yet.
+- **Profile does not change the artwork.** The choice is saved with the design, but the artwork exists for one profile only, so every profile is drawn the same.
+- **Dragging the board picture on the canvas.** It is placed with Fit, Fill and the X / Y / W / H fields; a drag on a key moves that key's artwork.
 - **Languages without a keyboard layout.** The Language and Sub-legend pickers offer the languages that have a keyboard layout (CLDR plus the four standard ones). Google Fonts publishes no list of the languages its fonts cover, only scripts, so a language without a layout has nothing to put on the keys; its script's fonts are still in the font picker.
 - **The Language setting changes the 47 character keys only.** Esc, Tab, Shift, Ctrl and the other named keys keep their English legends.
 - **Text alignment, underline, the "+" fill button and Add to Cart.** These are shown but disabled or inert.

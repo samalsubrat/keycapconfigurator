@@ -1,7 +1,7 @@
 import type { StoreApi } from 'zustand/vanilla'
 import type { DesignModel } from '@/lib/svg/design-model'
 import type { EditorState } from '@/store/editor-store'
-import { parseDesign, serializeDesign } from './design-file'
+import { parseDesign, savedDesignOf, serializeDesign } from './design-file'
 
 /**
  * Autosave keeps the design in this browser's localStorage and brings it back
@@ -70,9 +70,8 @@ export function startAutosave(
 
   const write = () => {
     timer = null
-    const { designName, theme, overrides, layers, keyboard } = store.getState()
     try {
-      storage.setItem(AUTOSAVE_KEY, serializeDesign({ name: designName, theme, overrides, layers, keyboard }))
+      storage.setItem(AUTOSAVE_KEY, serializeDesign(savedDesignOf(store.getState())))
       failed = false
     } catch {
       // Report once per run of failures, not on every edit.
@@ -85,7 +84,8 @@ export function startAutosave(
   const unsubscribe = store.subscribe((state, prev) => {
     if (
       state.theme === prev.theme && state.overrides === prev.overrides
-      && state.layers === prev.layers && state.keyboard === prev.keyboard && state.designName === prev.designName
+      && state.layers === prev.layers && state.keyboard === prev.keyboard && state.profile === prev.profile
+      && state.boardPicture === prev.boardPicture && state.designName === prev.designName
     ) return
     if (timer !== null) clearTimeout(timer)
     timer = setTimeout(write, delayMs)

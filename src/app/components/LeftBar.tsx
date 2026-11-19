@@ -12,7 +12,8 @@ import {
     ComboboxItem,
     ComboboxList,
 } from "@/components/ui/combobox"
-import { type LayerNode, type PageId } from '../types';
+import { KEYCAP_PROFILES, type LayerNode, type PageId } from '../types';
+import { PROFILE_LABELS } from '@/lib/profiles';
 import type { DesignModel } from '@/lib/svg/design-model';
 import { selectCanRedo, selectCanUndo, useEditorStore } from '@/store/editor-store';
 import DesignFileControls from './DesignFileControls';
@@ -235,6 +236,10 @@ const LayerRow: React.FC<LayerRowProps> = ({
 
 // ─── LeftBar ────────────────────────────────────────────────────────────
 
+/** The Profile choices, by label. */
+const PROFILE_ITEMS = KEYCAP_PROFILES.map(id => PROFILE_LABELS[id]);
+const PROFILE_OF_LABEL = new Map(KEYCAP_PROFILES.map(id => [PROFILE_LABELS[id], id]));
+
 const PAGES: { id: PageId; name: string }[] = [
     { id: 'design', name: 'Design' },
     { id: 'r1-r2', name: 'R1-R2 Template' },
@@ -265,11 +270,12 @@ const LeftBar = ({ layers: pageLayers, layerSelection, onLayerSelect, design = n
     const canRedo = useEditorStore(selectCanRedo);
     const showKeycapUnits = useEditorStore(s => s.showKeycapUnits);
     const setShowKeycapUnits = useEditorStore(s => s.setShowKeycapUnits);
+    const profile = useEditorStore(s => s.profile);
+    const setProfile = useEditorStore(s => s.setProfile);
 
     const projectName = useEditorStore(s => s.designName);
     const setProjectName = useEditorStore(s => s.setDesignName);
     const projectNameRef = useRef<HTMLInputElement>(null);
-    const frameworks = ["Cherry", "OEM", "DSA", "XDA", "MDA"]
     const keycapUnits = ["Hide", "Show"]
 
     // ── Layers (page-scoped: derived from the active page's SVG) ─────
@@ -427,10 +433,18 @@ const LeftBar = ({ layers: pageLayers, layerSelection, onLayerSelect, design = n
                 {/* selections */}
                 <div className='border-b border-gray-300  p-3 grid grid-cols-2 gap-1 shrink-0'>
                     <LayoutPicker setting='language' />
-                    <Combobox items={frameworks} defaultValue="Cherry">
+                    {/* Saved with the design; each change is one undo step. */}
+                    <Combobox
+                        items={PROFILE_ITEMS}
+                        value={PROFILE_LABELS[profile]}
+                        onValueChange={(value) => {
+                            const next = typeof value === 'string' ? PROFILE_OF_LABEL.get(value) : undefined
+                            if (next && next !== profile) setProfile(next)
+                        }}
+                    >
                         <div className='relative'>
                             <span className='absolute top-1 left-3 text-xs text-muted-foreground z-10'>Profile</span>
-                            <ComboboxInput placeholder="Select a profile" className='h-12 [&_input]:pt-4 bg-gray-100' />
+                            <ComboboxInput aria-label='Profile' placeholder="Select a profile" className='h-12 [&_input]:pt-4 bg-gray-100' />
                         </div>
                         <ComboboxContent>
                             <ComboboxEmpty>No items found.</ComboboxEmpty>

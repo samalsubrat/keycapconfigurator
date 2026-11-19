@@ -31,6 +31,8 @@ const sample: SavedDesign = {
     [KEY_BRACE]: { removed: ['svg-text-26'] },
   },
   keyboard: { language: null, subLegend: null },
+  profile: 'cherry',
+  boardPicture: null,
 }
 
 const fileWith = (patch: Record<string, unknown>): string =>
@@ -43,13 +45,13 @@ describe('design files with layers', () => {
   })
 
   it('opens a version 1 file, which had no layers', () => {
-    expect(DESIGN_FILE_VERSION).toBe(3)
+    expect(DESIGN_FILE_VERSION).toBe(4)
     const v1 = JSON.stringify({
       format: DESIGN_FILE_FORMAT, version: 1, name: 'Old', theme: defaultTheme, overrides: { 'svg-text-31': { text: 'Ä' } },
     })
     expect(parseDesign(v1, artwork)).toEqual({
       ok: true,
-      design: { name: 'Old', theme: defaultTheme, overrides: { 'svg-text-31': { text: 'Ä' } }, layers: {}, keyboard: { language: null, subLegend: null }, },
+      design: { name: 'Old', theme: defaultTheme, overrides: { 'svg-text-31': { text: 'Ä' } }, layers: {}, keyboard: { language: null, subLegend: null }, profile: 'cherry', boardPicture: null },
       droppedIds: [],
     })
   })

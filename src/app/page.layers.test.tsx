@@ -212,6 +212,8 @@ describe('saving designs with layers', () => {
       },
     },
     keyboard: { language: null, subLegend: null },
+    profile: 'cherry' as const,
+    boardPicture: null,
   }
 
   it('restores autosaved layers and pictures on load', async () => {

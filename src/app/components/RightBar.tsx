@@ -4,7 +4,7 @@ import React, { useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { ButtonGroup } from "@/components/ui/button-group"
 import { InputGroup, InputGroupInput, InputGroupAddon } from '@/components/ui/input-group'
-import { AlignCenterHorizontal, AlignCenterVertical, AlignEndVertical, AlignStartVertical, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, Bold, FlipHorizontal2, FlipVertical2, ImagePlus, Italic, Maximize, Minimize, Plus, RotateCwSquare, TextAlignCenter, TextAlignEnd, TextAlignStart, Underline, Upload, VectorSquare } from 'lucide-react'
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndVertical, AlignStartVertical, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, Bold, FlipHorizontal2, FlipVertical2, ImagePlus, Italic, Maximize, Minimize, Plus, RotateCwSquare, TextAlignCenter, TextAlignEnd, TextAlignStart, Trash2, Underline, Upload, VectorSquare } from 'lucide-react'
 import ColorPicker from './ColorPicker'
 import IconPicker from './IconPicker'
 import {
@@ -22,6 +22,10 @@ import { legendRuns, runsNeedShaping } from '@/lib/fonts/legend-outline'
 import { scriptsOf, subsetOfScript } from '@/lib/fonts/scripts'
 import { useShaper } from '@/lib/fonts/shaping'
 import { legendFontSpec } from '@/lib/fonts/legend-outline'
+import {
+  BOARD_PICTURE_LAYER_ID, BOARD_PICTURE_LIMITS, boardBounds, placeBoardPicture, removeBoardPicture,
+  setBoardPictureBox, setBoardPictureFile, setBoardPictureOpacity,
+} from '@/lib/board-picture'
 import { PICTURE_ACCEPT } from '@/lib/images/load-picture'
 import { addPictureFile, replacePictureFile } from '@/lib/layers'
 import {
@@ -150,6 +154,135 @@ function TextFieldInput({ value, mixed, disabled, onCommit }: TextFieldProps) {
 
 function TextField(props: TextFieldProps) {
   return <TextFieldInput key={`${props.value ?? ''}|${props.mixed}|${props.disabled}`} {...props} />
+}
+
+// ── Board picture: one picture over the whole board (src/lib/board-picture.ts) ──
+/**
+ * Add, replace, place and remove the board picture. It does not depend on the
+ * selection: there is one per design. X and Y are measured from the top-left
+ * corner of the keys; W and H keep the picture's proportions.
+ */
+function BoardPictureSection({ design }: { design: DesignModel | null }) {
+  const picture = useEditorStore(s => s.boardPicture)
+  const hidden = useEditorStore(s => s.hiddenIds.includes(BOARD_PICTURE_LAYER_ID))
+  const [busy, setBusy] = useState(false)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const bounds = useMemo(() => (design ? boardBounds(design) : null), [design])
+
+  const onFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.currentTarget.files?.[0]
+    // Clear the input so choosing the same file again still fires a change.
+    e.currentTarget.value = ''
+    if (!file || !design) return
+    setBusy(true)
+    try {
+      await setBoardPictureFile(editorStore, design, file)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const box = picture?.box
+  const placed = picture !== null && bounds !== null && box !== undefined
+  const move = (axis: 'x' | 'y', value: number) => {
+    if (!box || !bounds) return
+    setBoardPictureBox(editorStore, { ...box, [axis]: value + bounds[axis] })
+  }
+  const resize = (side: 'w' | 'h', value: number) => {
+    if (!box || !(value > 0)) return
+    const scale = value / box[side]
+    setBoardPictureBox(editorStore, { ...box, w: box.w * scale, h: box.h * scale })
+  }
+
+  return (
+    <div className='space-y-2  p-3 border-b border-gray-300' data-testid="board-picture">
+      <div>
+        <h1 className='text-black font-semibold text-sm'>Board picture</h1>
+        <p className='text-xs text-muted-foreground'>
+          {picture
+            ? `${picture.name || 'Picture'} · ${picture.width} × ${picture.height} px${hidden ? ' · hidden' : ''}`
+            : 'One picture across the whole board: each key prints the part under it.'}
+        </p>
+      </div>
+      {picture && (
+        <div className='rounded-md border border-gray-300 bg-gray-100 p-1' data-testid="board-picture-preview">
+          <svg viewBox={`0 0 ${picture.width} ${picture.height}`} className='block h-20 w-full' role="img" aria-label={`Preview of ${picture.name || 'the board picture'}`}>
+            <image href={picture.src} width={picture.width} height={picture.height} />
+          </svg>
+        </div>
+      )}
+      <div className='flex gap-1.5'>
+        <Button
+          variant="outline" size="sm" className='flex-1' disabled={!design || busy}
+          title={`PNG, JPEG or WebP. Pictures larger than ${BOARD_PICTURE_LIMITS.side} pixels are scaled down.`}
+          onClick={() => fileRef.current?.click()}
+        >
+          <ImagePlus /> {busy ? 'Reading picture…' : picture ? 'Replace board picture' : 'Add board picture'}
+        </Button>
+        {picture && (
+          <Button
+            variant="outline" size="sm" aria-label="Remove board picture" title="Remove the board picture"
+            onClick={() => removeBoardPicture(editorStore)}
+          >
+            <Trash2 />
+          </Button>
+        )}
+      </div>
+      <input
+        ref={fileRef}
+        type="file"
+        accept={PICTURE_ACCEPT}
+        hidden
+        aria-label="Board picture file"
+        data-testid="board-picture-upload"
+        onChange={e => { void onFile(e) }}
+      />
+      {placed && (
+        <>
+          <ButtonGroup className='h-8 w-full'>
+            <Button
+              variant="outline" size="sm" className='flex-1' title="Show the whole picture over the board"
+              aria-label="Fit board picture"
+              onClick={() => { if (design) placeBoardPicture(editorStore, design, 'fit') }}
+            >
+              <Minimize /> Fit
+            </Button>
+            <Button
+              variant="outline" size="sm" className='flex-1' title="Cover the whole board; the keys' outlines crop the rest"
+              aria-label="Fill board with picture"
+              onClick={() => { if (design) placeBoardPicture(editorStore, design, 'fill') }}
+            >
+              <Maximize /> Fill
+            </Button>
+          </ButtonGroup>
+          <div className='flex gap-1.5 justify-between max-w-full'>
+            <NumberField
+              label="X" name="Board picture X" value={round2(box.x - bounds.x)} mixed={false} disabled={false}
+              title="Distance from the left edge of the keys" onCommit={value => move('x', value)}
+            />
+            <NumberField
+              label="Y" name="Board picture Y" value={round2(box.y - bounds.y)} mixed={false} disabled={false}
+              title="Distance from the top edge of the keys" onCommit={value => move('y', value)}
+            />
+          </div>
+          <div className='flex gap-1.5 justify-between max-w-full'>
+            <NumberField
+              label="W" name="Board picture width" value={round2(box.w)} mixed={false} disabled={false}
+              title="Width of the picture (the height follows)" onCommit={value => resize('w', value)}
+            />
+            <NumberField
+              label="H" name="Board picture height" value={round2(box.h)} mixed={false} disabled={false}
+              title="Height of the picture (the width follows)" onCommit={value => resize('h', value)}
+            />
+          </div>
+          <NumberField
+            label="%" name="Board picture opacity" value={picture.opacity} mixed={false} disabled={false}
+            title="Opacity, 0 to 100" onCommit={value => setBoardPictureOpacity(editorStore, value)}
+          />
+        </>
+      )}
+    </div>
+  )
 }
 
 interface RightBarProps {
@@ -717,6 +850,8 @@ const RightBar = ({ design }: RightBarProps) => {
             </Button>
           </ButtonGroup>
         </div>
+
+        <BoardPictureSection design={design} />
 
         {/* Icons: replace the selected keys' icons with lucide icons */}
         <div className='space-y-2  p-3 border-b border-gray-300'>

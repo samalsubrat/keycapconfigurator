@@ -291,6 +291,8 @@ describe('Saving designs', () => {
     overrides: { 'svg-text-31': { text: 'Ä' } },
     layers: {},
     keyboard: { language: null, subLegend: null },
+    profile: 'cherry' as const,
+    boardPicture: null,
   }
 
   it('restores the autosaved design on load', async () => {

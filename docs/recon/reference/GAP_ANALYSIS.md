@@ -32,7 +32,7 @@
 | 22 | Accessibility: labels on icon buttons | OBSERVED (G2) | 30 aria-label/title attributes across components; undo/redo labelled | done | — | — | — |
 | 23 | Live price | OBSERVED (F1) | None | missing | M | M | Needs **your** price list; I must not invent prices |
 | 24 | Add to cart | OBSERVED (F1) | Inert button | missing | L | H | Needs a commerce backend; never theirs |
-| 25 | Profile, language and sub-legend sets | INFERRED (A5) | Language and Sub-legend done, built independently from Unicode CLDR keyboard data and published input standards (README, "Languages and sub-legends"). Profile is still inert | partial | L for profiles | M | Profiles need new artwork |
+| 25 | Profile, language and sub-legend sets | INFERRED (A5) | Language and Sub-legend done, built independently from Unicode CLDR keyboard data and published input standards (README, "Languages and sub-legends"). Profile is saved with the design (an undo step) but changes no artwork yet | partial | L for profiles | M | Profiles need new artwork |
 | 26 | Performance with large selections and fast typing | UNKNOWN | Per-key memoised components; edits coalesce in 500 ms windows (README rules 3 and 6). Not profiled | partial | S to profile | L | L |
 | 27 | Keyboard view controls (fit / centre) | INFERRED (A6) | The canvas scales to fit; no pan or zoom | differs | M | L | L |
 

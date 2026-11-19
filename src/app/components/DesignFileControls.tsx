@@ -3,14 +3,15 @@
 import React, { useRef } from 'react'
 import { FileDown, FolderOpen, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { designFileName, parseDesign, serializeDesign } from '@/lib/persistence/design-file'
+import { designFileName, parseDesign, savedDesignOf, serializeDesign } from '@/lib/persistence/design-file'
 import type { DesignModel } from '@/lib/svg/design-model'
 import { editorStore, useEditorStore } from '@/store/editor-store'
 
 /**
  * Design files bigger than this are refused unread. A design without pictures
- * is a few tens of kB; its pictures (MAX_DESIGN_PICTURE_BYTES, a third larger
- * as base64) are the rest.
+ * is a few tens of kB; its pictures (MAX_DESIGN_PICTURE_BYTES on keys and
+ * BOARD_PICTURE_LIMITS.bytes for the board picture, each a third larger as
+ * base64) are the rest.
  */
 export const MAX_DESIGN_FILE_BYTES = 64 * 1024 * 1024
 
@@ -55,8 +56,8 @@ const DesignFileControls = ({ design }: { design: DesignModel | null }) => {
   const setNotice = useEditorStore(s => s.setNotice)
 
   const save = () => {
-    const { designName, theme, overrides, layers, keyboard } = editorStore.getState()
-    download(serializeDesign({ name: designName, theme, overrides, layers, keyboard }), designFileName(designName))
+    const state = editorStore.getState()
+    download(serializeDesign(savedDesignOf(state)), designFileName(state.designName))
   }
 
   const onFile = (e: React.ChangeEvent<HTMLInputElement>) => {

@@ -9,6 +9,7 @@ import { LUCIDE_PRESENTATION, LucideShapes } from './LucideShapes'
 import { SCREEN_STROKE_1, SCREEN_STROKE_2, SCREEN_STROKE_3 } from './screen-strokes'
 import type { KeyTop } from '@/lib/svg/key-tops'
 import { useEditorStore } from '@/store/editor-store'
+import { BoardPictureSlice, useBoardPictureOn } from './BoardPictureView'
 import LegendView from './LegendView'
 import SvgNodeView from './SvgNodeView'
 
@@ -180,20 +181,25 @@ interface KeyContentProps {
   interactive: boolean
 }
 
-/** Everything printed on a key: its layers, painted back to front. */
+/**
+ * Everything printed on a key: its part of the board picture (at the back),
+ * then its layers, painted back to front.
+ */
 export const KeyContent = memo(function KeyContent({ keyModel, interactive }: KeyContentProps) {
   const hidden = useEditorStore(s => s.hiddenIds.includes(keyModel.id))
+  const board = useBoardPictureOn(keyModel)
   const clipId = useId()
   return (
     <g
       data-key-id={keyModel.id}
       style={{ display: hidden ? 'none' : undefined, cursor: interactive ? 'pointer' : undefined }}
     >
-      {keyModel.images.length > 0 && (
+      {(keyModel.images.length > 0 || board) && (
         <clipPath id={clipId} data-key-clip={keyModel.id}>
           <path d={keyModel.node.attrs.d} />
         </clipPath>
       )}
+      {board && <BoardPictureSlice keyModel={keyModel} clipId={clipId} />}
       {keyModel.parts.map(part => (
         part.kind === 'legend'
           ? <LegendView key={partId(part)} legend={part.legend} keyModel={keyModel} showSelection={interactive} />

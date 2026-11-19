@@ -81,6 +81,24 @@ export interface KeyLayers {
 /** Key id → the layer changes of that key. Keys without changes have no entry. */
 export type LayerEdits = Record<string, KeyLayers>;
 
+/**
+ * One picture laid over the whole board (src/lib/board-picture.ts). Each key
+ * shows the part of it under the key, cropped to the key's outline, behind
+ * the key's own layers; the template pages and the export carry that part
+ * into the key's slot.
+ */
+export interface BoardPicture extends PictureData {
+    /** Where the picture lies, in design units: its top-left corner and its size. */
+    box: { x: number; y: number; w: number; h: number };
+    /** 0–100. */
+    opacity: number;
+}
+
+// ── Keycap profile ──────────────────────────────────────────
+/** The keycap profiles a design can be made for (the sculpt of the caps). Saved with the design. */
+export const KEYCAP_PROFILES = ['cherry', 'oem', 'dsa', 'xda', 'mda'] as const;
+export type KeycapProfile = typeof KEYCAP_PROFILES[number];
+
 // ── Colour/font theme ───────────────────────────────────────
 export interface SVGTheme {
     accentColor: string      // cls-1: ESC, arrows, Enter-area keys
