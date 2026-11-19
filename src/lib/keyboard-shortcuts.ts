@@ -1,4 +1,5 @@
 import type { StoreApi } from 'zustand/vanilla'
+import { isBoardPictureSelected, removeBoardPicture, setBoardPictureBox, BOARD_PICTURE_LAYER_ID } from '@/lib/board-picture'
 import { removeLayers } from '@/lib/layers'
 import { resolveSelection } from '@/lib/selection'
 import type { DesignModel } from '@/lib/svg/design-model'
@@ -14,8 +15,8 @@ import type { EditorState } from '@/store/editor-store'
  * | Ctrl+Shift+Z, Ctrl+Y           | Redo                                          |
  * | Escape                         | Deselect                                      |
  * | Ctrl+A                         | Select every key (design page)                |
- * | Arrow keys (Shift: ×10)        | Move the selected legends, icons and pictures (design page) |
- * | Delete, Backspace              | Delete the selected layers (design page)      |
+ * | Arrow keys (Shift: ×10)        | Move the selected legends, icons and pictures, or the selected board picture (design page) |
+ * | Delete, Backspace              | Delete the selected layers, or the selected board picture (design page) |
  *
  * Ctrl also means Cmd on macOS. `design` is the design as edited (the
  * artwork with the document's layer changes).
@@ -98,6 +99,12 @@ export function runCommand(command: ShortcutCommand, store: StoreApi<EditorState
       return true
     case 'nudge': {
       if (!design || !onDesignPage || state.selection.length === 0) return false
+      if (isBoardPictureSelected(state.selection)) {
+        const box = state.boardPicture?.box
+        if (!box) return false
+        setBoardPictureBox(store, { ...box, x: box.x + command.dx, y: box.y + command.dy })
+        return true
+      }
       const { legends, icons, images } = resolveSelection(design, state.selection)
       const ids = [...legends.map(l => l.id), ...icons.map(i => i.id), ...images.map(i => i.id)]
       if (ids.length === 0) return false
@@ -111,6 +118,11 @@ export function runCommand(command: ShortcutCommand, store: StoreApi<EditorState
     case 'delete-layers':
       // Only layers picked themselves: a selected key keeps its content.
       if (!design || !onDesignPage) return false
+      if (state.selection.includes(BOARD_PICTURE_LAYER_ID)) {
+        const others = state.selection.filter(id => id !== BOARD_PICTURE_LAYER_ID)
+        const removed = removeBoardPicture(store)
+        return removeLayers(store, design, others) || removed
+      }
       return removeLayers(store, design, state.selection)
   }
 }

@@ -7,6 +7,7 @@ import {
   type CatalogRow, type FontFamilyEntry, type FontStyle, type FontVariant,
 } from './catalog'
 import { rememberFontBytes } from './shaping'
+import { base64ToBytes, bytesToBase64 } from '@/lib/base64'
 
 /**
  * Fonts available to the editor: the Google Fonts catalogue plus fonts the
@@ -48,6 +49,10 @@ export function useFontStore<T>(selector: (state: FontState) => T): T {
 
 const loaded = new Map<string, Font>()
 const pending = new Map<string, Promise<Font>>()
+/** variantKey → the file bytes of an uploaded variant, kept so the design can save it. */
+const uploadedBytes = new Map<string, ArrayBuffer>()
+/** The base64 of uploaded files, worked out once (autosave asks for it after every edit). */
+const base64Cache = new WeakMap<ArrayBuffer, string>()
 let googleIndex = new Map<string, FontFamilyEntry>()
 
 /** Fetches a URL; replaceable so tests never touch the network. `null` disables loading. */
@@ -63,6 +68,7 @@ let catalogRequest: Promise<void> | null = null
 export function resetFonts(): void {
   loaded.clear()
   pending.clear()
+  uploadedBytes.clear()
   googleIndex = new Map()
   catalogRequest = null
   fontStore.setState({ ...initialState }, true)
@@ -226,11 +232,13 @@ function nameOf(font: Font): string | undefined {
 }
 
 /**
- * Add a font from its bytes (TTF, OTF or WOFF). The family, weight and style
- * are read from the font's own tables. Variable fonts are refused: export
- * outlines a single static instance, which would not match the screen.
+ * Read a font file (TTF, OTF or WOFF) without adding it: its parsed font, and
+ * the family, weight and style its own tables give. Throws, with the file's
+ * name, for anything that is not a usable static font. Variable fonts are
+ * refused: export outlines a single static instance, which would not match
+ * the screen.
  */
-export function addFontBytes(bytes: ArrayBuffer, fileName = 'font'): UploadedFont {
+export function inspectFontBytes(bytes: ArrayBuffer, fileName = 'font'): UploadedFont & { font: Font } {
   let font: Font
   try {
     font = parse(bytes)
@@ -248,8 +256,17 @@ export function addFontBytes(bytes: ArrayBuffer, fileName = 'font'): UploadedFon
   const italic = (typeof os2?.fsSelection === 'number' && (os2.fsSelection & 1) === 1)
     || (typeof font.tables.head?.macStyle === 'number' && (font.tables.head.macStyle & 2) === 2)
   const style: FontStyle = italic ? 'italic' : 'normal'
+  return { font, family, weight, style }
+}
 
+/**
+ * Add a font from its bytes (TTF, OTF or WOFF). The family, weight and style
+ * are read from the font's own tables (inspectFontBytes).
+ */
+export function addFontBytes(bytes: ArrayBuffer, fileName = 'font'): UploadedFont {
+  const { font, family, weight, style } = inspectFontBytes(bytes, fileName)
   addLoaded(family, weight, style, font, bytes)
+  uploadedBytes.set(variantKey(family, weight, style), bytes)
   fontStore.setState(s => {
     const existing = s.uploaded.find(e => e.family === family)
     const variants = existing?.variants.some(v => v.weight === weight && v.style === style)
@@ -259,6 +276,58 @@ export function addFontBytes(bytes: ArrayBuffer, fileName = 'font'): UploadedFon
     return { uploaded: [...s.uploaded.filter(e => e.family !== family), entry].sort((a, b) => a.family.localeCompare(b.family)) }
   })
   return { family, weight, style }
+}
+
+// ── Saving uploads with a design ────────────────────────────
+
+/** A font file saved inside a design: the variant it is, and its bytes as base64. */
+export interface SavedFont {
+  family: string
+  weight: number
+  style: FontStyle
+  data: string
+}
+
+/** Largest font file a design saves (CJK fonts can be larger; they are left out and must be uploaded again). */
+export const MAX_SAVED_FONT_BYTES = 8_000_000
+/** Most font files one design saves. */
+export const MAX_SAVED_FONTS = 16
+
+/**
+ * The uploaded fonts of the families in `families` (the ones a design uses),
+ * every variant of each, as saved in a design file. Files over
+ * MAX_SAVED_FONT_BYTES are left out.
+ */
+export function savedFontsOf(families: ReadonlySet<string>): SavedFont[] {
+  const out: SavedFont[] = []
+  for (const entry of fontStore.getState().uploaded) {
+    if (!families.has(entry.family)) continue
+    for (const { weight, style } of entry.variants) {
+      const bytes = uploadedBytes.get(variantKey(entry.family, weight, style))
+      if (!bytes || bytes.byteLength > MAX_SAVED_FONT_BYTES) continue
+      let data = base64Cache.get(bytes)
+      if (data === undefined) {
+        data = bytesToBase64(new Uint8Array(bytes))
+        base64Cache.set(bytes, data)
+      }
+      out.push({ family: entry.family, weight, style, data })
+    }
+  }
+  return out.slice(0, MAX_SAVED_FONTS)
+}
+
+/** Make the fonts a design saved available again, as uploads (variants already uploaded are kept). */
+export function addSavedFonts(fonts: readonly SavedFont[]): void {
+  for (const saved of fonts) {
+    if (uploadedBytes.has(variantKey(saved.family, saved.weight, saved.style))) continue
+    const bytes = base64ToBytes(saved.data)
+    if (!bytes) continue
+    try {
+      addFontBytes(bytes.slice().buffer, saved.family)
+    } catch {
+      // parseDesign has already checked every saved font; nothing more to do for one that fails here.
+    }
+  }
 }
 
 export async function addFontFiles(files: Iterable<File>): Promise<{ added: UploadedFont[]; errors: string[] }> {

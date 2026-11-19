@@ -69,8 +69,9 @@ describe('the board picture', () => {
     // Listed after the keycap tops; clicking it keeps the selection; its eye hides it (not an undo step).
     expect(rows().slice(0, 2)).toEqual(['Keycap tops', 'Board picture · wrap.png'])
     act(() => state().select(KEY_A))
+    // Clicking its layer selects the board picture itself (to drag it on the canvas, or nudge it).
     fireEvent.click(row('Board picture · wrap.png'))
-    expect(state().selection).toEqual([KEY_A])
+    expect(state().selection).toEqual([BOARD_PICTURE_LAYER_ID])
     fireEvent.mouseEnter(row('Board picture · wrap.png'))
     const eye = row('Board picture · wrap.png').querySelector('span.ml-auto')
     if (!eye) throw new Error('no visibility toggle')
@@ -119,6 +120,7 @@ describe('the board picture', () => {
       keyboard: { language: null, subLegend: null },
       profile: 'oem',
       boardPicture: { ...picture, box: { x: 0, y: 0, w: 800, h: 200 }, opacity: 90 },
+      fonts: [],
     }
     window.localStorage.setItem(AUTOSAVE_KEY, serializeDesign(saved))
     const { canvas, rows } = await setup()

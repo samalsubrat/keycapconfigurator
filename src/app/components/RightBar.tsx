@@ -4,7 +4,7 @@ import React, { useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { ButtonGroup } from "@/components/ui/button-group"
 import { InputGroup, InputGroupInput, InputGroupAddon } from '@/components/ui/input-group'
-import { AlignCenterHorizontal, AlignCenterVertical, AlignEndVertical, AlignStartVertical, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, Bold, FlipHorizontal2, FlipVertical2, ImagePlus, Italic, Maximize, Minimize, Plus, RotateCwSquare, TextAlignCenter, TextAlignEnd, TextAlignStart, Trash2, Underline, Upload, VectorSquare } from 'lucide-react'
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndVertical, AlignStartVertical, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, Bold, Dices, FlipHorizontal2, FlipVertical2, ImagePlus, Italic, Maximize, Minimize, Plus, RotateCwSquare, TextAlignCenter, TextAlignEnd, TextAlignStart, Trash2, Underline, Upload, VectorSquare } from 'lucide-react'
 import ColorPicker from './ColorPicker'
 import IconPicker from './IconPicker'
 import {
@@ -26,6 +26,7 @@ import {
   BOARD_PICTURE_LAYER_ID, BOARD_PICTURE_LIMITS, boardBounds, placeBoardPicture, removeBoardPicture,
   setBoardPictureBox, setBoardPictureFile, setBoardPictureOpacity,
 } from '@/lib/board-picture'
+import { applyColorway, COLORWAYS, shuffleColorway, type Colorway } from '@/lib/colorways'
 import { PICTURE_ACCEPT } from '@/lib/images/load-picture'
 import { addPictureFile, replacePictureFile } from '@/lib/layers'
 import {
@@ -281,6 +282,59 @@ function BoardPictureSection({ design }: { design: DesignModel | null }) {
           />
         </>
       )}
+    </div>
+  )
+}
+
+// ── Colorways: a whole colour scheme in one step (src/lib/colorways.ts) ──
+/** A colorway as a little row of caps, each with an "A" in its legend colour. */
+function ColorwaySwatch({ colorway }: { colorway: Colorway }) {
+  const groups = ['alphaColor', 'modifierColor', 'accentColor', 'navColor'] as const
+  return (
+    <span className='flex h-6 w-full overflow-hidden rounded-sm border border-gray-300' aria-hidden='true'>
+      {groups.map(group => (
+        <span
+          key={group}
+          className='flex flex-1 items-center justify-center text-[10px] font-semibold leading-none'
+          style={{ background: colorway.caps[group], color: colorway.legends[group] }}
+        >
+          A
+        </span>
+      ))}
+    </span>
+  )
+}
+
+function Colorways({ design }: { design: DesignModel | null }) {
+  const apply = (colorway: Colorway) => { if (design) applyColorway(editorStore, design, colorway) }
+  return (
+    <div className='space-y-1.5' data-testid='colorways'>
+      <div className='flex items-center justify-between'>
+        <h3 className='text-black font-semibold text-sm'>Colorways</h3>
+        <Button
+          variant='ghost' size='xs' disabled={!design}
+          title='A new colour scheme, with legends that read well on every cap'
+          onClick={() => apply(shuffleColorway(Math.floor(Math.random() * 2 ** 32)))}
+        >
+          <Dices className='size-3.5' /> Shuffle
+        </Button>
+      </div>
+      <div className='grid grid-cols-4 gap-1'>
+        {COLORWAYS.map(colorway => (
+          <button
+            key={colorway.id}
+            type='button'
+            disabled={!design}
+            aria-label={`Colorway ${colorway.name}`}
+            title={`${colorway.name}: sets the key colours and every legend's colour (one undo step)`}
+            className='cursor-pointer rounded-sm p-0.5 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50'
+            onClick={() => apply(colorway)}
+          >
+            <ColorwaySwatch colorway={colorway} />
+            <span className='block truncate pt-0.5 text-[10px] text-muted-foreground'>{colorway.name}</span>
+          </button>
+        ))}
+      </div>
     </div>
   )
 }
@@ -635,6 +689,8 @@ const RightBar = ({ design }: RightBarProps) => {
             <p className='text-xs text-muted-foreground'>A picture keeps its own colours; only the opacity applies.</p>
           )}
 
+          <Colorways design={design} />
+
           {/* Key colors */}
           <div className="space-y-1.5">
             <h3 className="text-black font-semibold text-sm -mb-1 mt-2">Key Colors</h3>
@@ -680,7 +736,7 @@ const RightBar = ({ design }: RightBarProps) => {
             <div className='flex items-center justify-between'>
               <span className='text-xs text-muted-foreground'>Font family</span>
               <Button
-                variant="ghost" size="xs" aria-label="Upload font" title="Upload fonts (TTF, OTF or WOFF)"
+                variant="ghost" size="xs" aria-label="Upload font" title="Upload fonts (TTF, OTF or WOFF). They are saved with the design."
                 onClick={() => uploadRef.current?.click()}
               >
                 <Upload className="size-3.5" /> Upload

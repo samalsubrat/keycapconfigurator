@@ -7,6 +7,7 @@ import RightBar from "./components/RightBar";
 import { loadFontCatalog } from "@/lib/fonts/font-store";
 import { commandOf, isOwnedByControl, runCommand } from "@/lib/keyboard-shortcuts";
 import { useDesignAutosave } from "@/lib/persistence/use-design-autosave";
+import { useSharedDesign } from "@/lib/persistence/use-shared-design";
 import { BOARD_PICTURE_LAYER_ID } from "@/lib/board-picture";
 import { composeDesign } from "@/lib/layers";
 import { keyOfSlot, slotMap } from "@/lib/slot-map";
@@ -19,6 +20,8 @@ import { editorStore, useEditorStore } from "@/store/editor-store";
 
 /** Design element ids a design-page layer stands for: itself, or the keys of a row group. */
 function designIdsOfLayer(design: DesignModel, layerId: string): string[] {
+  // The board picture is selected as itself (it is then moved by dragging on the canvas, or with the arrow keys).
+  if (layerId === BOARD_PICTURE_LAYER_ID) return [layerId];
   if (design.keyById.has(layerId) || design.legendById.has(layerId) || design.iconById.has(layerId) || design.imageById.has(layerId)) return [layerId];
   return design.keys.filter(key => key.rowGroup.id === layerId).map(key => key.id);
 }
@@ -70,7 +73,7 @@ export default function Home() {
     const { select } = editorStore.getState();
     if (!sheet) {
       const designIds = ids.flatMap(id => designIdsOfLayer(design, id));
-      // A layer that is not part of a key (the keycap tops, the board picture) selects nothing, and leaves the selection as it is.
+      // A guide layer (the keycap tops) selects nothing, and leaves the selection as it is.
       if (ids.length > 0 && designIds.length === 0) return;
       select(designIds);
       return;
@@ -89,6 +92,8 @@ export default function Home() {
 
   // Autosave to this browser, restoring the last design once the artwork is parsed.
   useDesignAutosave(artwork);
+  // A shared link's design opens over it, as one undo step.
+  useSharedDesign(artwork);
 
   // Editor shortcuts (see keyboard-shortcuts.ts), except while a field or a
   // widget that handles its own keys has focus.

@@ -39,14 +39,14 @@ function setup() {
   return { svg, cap, legend }
 }
 
-/** Press at (100, 100) on `target`, move by each offset in turn, and optionally release. */
-function drag(target: Element, moves: [number, number][], options: { release?: boolean; shiftKey?: boolean } = {}) {
-  fireEvent.pointerDown(target, { pointerId: 1, button: 0, clientX: 100, clientY: 100 })
+/** Press at (100, 100) on `target`, move by each offset in turn, and optionally release. Alt is held (no snapping) unless `altKey` is false. */
+function drag(target: Element, moves: [number, number][], options: { release?: boolean; shiftKey?: boolean; altKey?: boolean } = {}) {
+  fireEvent.pointerDown(target, { pointerId: 1, button: 0, clientX: 100, clientY: 100, altKey: true })
   for (const [x, y] of moves) {
-    fireEvent.pointerMove(window, { pointerId: 1, clientX: 100 + x, clientY: 100 + y, shiftKey: options.shiftKey ?? false })
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 100 + x, clientY: 100 + y, shiftKey: options.shiftKey ?? false, altKey: options.altKey ?? true })
   }
   if (options.release ?? true) {
-    fireEvent.pointerUp(window, { pointerId: 1, clientX: 100, clientY: 100 })
+    fireEvent.pointerUp(window, { pointerId: 1, clientX: 100, clientY: 100, altKey: true })
     // A browser follows the release with a click on the element under the pointer.
     fireEvent.click(target)
   }
@@ -90,12 +90,12 @@ describe('dragging artwork on the design canvas', () => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
     const { legend } = setup()
     const target = legend('svg-text-31')
-    fireEvent.pointerDown(target, { pointerId: 1, button: 0, clientX: 100, clientY: 100 })
-    fireEvent.pointerMove(window, { pointerId: 1, clientX: 110, clientY: 100 })
+    fireEvent.pointerDown(target, { pointerId: 1, button: 0, clientX: 100, clientY: 100, altKey: true })
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 110, clientY: 100, altKey: true })
     vi.advanceTimersByTime(COALESCE_WINDOW_MS * 6)
-    fireEvent.pointerMove(window, { pointerId: 1, clientX: 120, clientY: 100 })
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 120, clientY: 100, altKey: true })
     vi.advanceTimersByTime(COALESCE_WINDOW_MS * 6)
-    fireEvent.pointerMove(window, { pointerId: 1, clientX: 130, clientY: 105 })
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 130, clientY: 105, altKey: true })
     fireEvent.pointerUp(window, { pointerId: 1, clientX: 130, clientY: 105 })
     fireEvent.click(target, { shiftKey: true })   // would toggle the key off, were it a click
     expect(state().history.past).toHaveLength(1)
@@ -174,7 +174,7 @@ describe('dragging artwork on the design canvas', () => {
     expect(pageListener).not.toHaveBeenCalled()
     expect(escape.defaultPrevented).toBe(true)
     // The pointer is released from the drag: moving it does nothing more.
-    fireEvent.pointerMove(window, { pointerId: 1, clientX: 400, clientY: 400 })
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 400, clientY: 400, altKey: true })
     expect(state().overrides['svg-text-31']).toEqual({ dx: 1 })
   })
 
@@ -203,8 +203,8 @@ describe('dragging artwork on the design canvas', () => {
 
   it('ignores other mouse buttons, empty canvas and keys without artwork', () => {
     const { svg, cap } = setup()
-    fireEvent.pointerDown(cap(KEY_A), { pointerId: 1, button: 2, clientX: 100, clientY: 100 })
-    fireEvent.pointerMove(window, { pointerId: 1, clientX: 150, clientY: 150 })
+    fireEvent.pointerDown(cap(KEY_A), { pointerId: 1, button: 2, clientX: 100, clientY: 100, altKey: true })
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 150, clientY: 150, altKey: true })
     fireEvent.pointerUp(window, { pointerId: 1 })
     expect(state().overrides).toEqual({})
     expect(state().selection).toEqual([])
@@ -222,11 +222,11 @@ describe('dragging artwork on the design canvas', () => {
 
   it('follows only the pointer that pressed', () => {
     const { cap } = setup()
-    fireEvent.pointerDown(cap(KEY_A), { pointerId: 1, button: 0, clientX: 100, clientY: 100 })
-    fireEvent.pointerMove(window, { pointerId: 2, clientX: 300, clientY: 300 })
+    fireEvent.pointerDown(cap(KEY_A), { pointerId: 1, button: 0, clientX: 100, clientY: 100, altKey: true })
+    fireEvent.pointerMove(window, { pointerId: 2, clientX: 300, clientY: 300, altKey: true })
     expect(state().overrides).toEqual({})
     fireEvent.pointerUp(window, { pointerId: 2 })
-    fireEvent.pointerMove(window, { pointerId: 1, clientX: 108, clientY: 100 })
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 108, clientY: 100, altKey: true })
     expect(state().overrides['svg-text-31']).toEqual({ dx: 8, dy: 0 })
   })
 })

@@ -293,6 +293,7 @@ describe('Saving designs', () => {
     keyboard: { language: null, subLegend: null },
     profile: 'cherry' as const,
     boardPicture: null,
+    fonts: [],
   }
 
   it('restores the autosaved design on load', async () => {

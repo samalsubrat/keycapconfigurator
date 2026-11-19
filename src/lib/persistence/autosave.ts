@@ -1,4 +1,5 @@
 import type { StoreApi } from 'zustand/vanilla'
+import { addSavedFonts } from '@/lib/fonts/font-store'
 import type { DesignModel } from '@/lib/svg/design-model'
 import type { EditorState } from '@/store/editor-store'
 import { parseDesign, savedDesignOf, serializeDesign } from './design-file'
@@ -48,6 +49,8 @@ export function restoreAutosave(store: StoreApi<EditorState>, storage: DesignSto
     try { storage.setItem(UNREADABLE_KEY, text) } catch { /* nothing more can be done */ }
     return { status: 'failed', error: `Your last design could not be restored. ${result.error}` }
   }
+  // Its uploaded fonts first, so its legends draw in them straight away.
+  addSavedFonts(result.design.fonts)
   store.getState().restoreDesign(result.design)
   return { status: 'restored', droppedIds: result.droppedIds }
 }

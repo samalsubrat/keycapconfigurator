@@ -23,8 +23,8 @@ pnpm dev          # http://localhost:3000
 
 ## The editor
 
-- **Left panel:** undo/redo, the design name, **Save file** / **Open file**, **Language**, **Profile**, **Sub-legend** and **Keycap Units**, **Pages**, and **Layers** for the active page with the layer tools.
-- **Centre:** the canvas of the active page.
+- **Left panel:** undo/redo, the design name, **Save file** / **Open file** / **Copy share link**, **Language**, **Profile**, **Sub-legend** and **Keycap Units**, **Pages**, and **Layers** for the active page with the layer tools.
+- **Centre:** the canvas of the active page, with the **print preflight** badge in its top-left corner.
 - **Right panel:** Position, Layout, Character Fill, Key Colors, Typography, Picture and Icons for the selection. Controls are disabled when nothing is selected and show *Mixed* when the selected elements disagree. **Board picture** works on the whole board, whatever is selected.
 
 Design page interactions:
@@ -36,15 +36,17 @@ Design page interactions:
 | Click empty canvas | Deselect |
 | Scroll wheel (or trackpad pinch) | Zoom in or out around the pointer, from fit (100 %) to 800 %. The **− 100 % +** control in the corner zooms by steps; clicking the percentage fits the board again |
 | Drag empty canvas, middle-button drag, or Space + drag | Pan while zoomed in (Space and the middle button pan over keys too, without moving artwork). The board always stays under the middle of the view |
-| Drag on a key | Move artwork: what is selected on that key (the key's whole artwork, or just the selected layers), or, on a key outside the selection, that key's artwork after selecting it. Shift keeps the move on one axis; Escape cancels it. One drag is one undo step |
+| Drag on a key | Move artwork: what is selected on that key (the key's whole artwork, or just the selected layers), or, on a key outside the selection, that key's artwork after selecting it. It snaps to the key's centre and Align insets, with a pink guide while it holds (see Snapping); Alt turns snapping off. Shift keeps the move on one axis; Escape cancels it. One drag is one undo step. While the board picture is selected, a drag on any key moves the board picture instead |
 | Double-click a legend | Edit its text (Enter or blur commits, Escape cancels) |
 | Double-click an icon or a picture | Select that one layer |
 | Click a layer | Select it on the canvas; a row group selects all of its keys, a key's group the key, a layer inside it that layer |
 | Ctrl+Z / Ctrl+Shift+Z (or Ctrl+Y) | Undo / redo |
-| Arrow keys (Shift: ×10) | Move the selected legends, icons and pictures 1 (or 10) units; holding a key is one undo step |
-| Delete or Backspace | Delete the selected layers (a key selected as a whole keeps its content) |
+| Arrow keys (Shift: ×10) | Move the selected legends, icons and pictures, or the selected board picture, 1 (or 10) units; holding a key is one undo step |
+| Delete or Backspace | Delete the selected layers (a key selected as a whole keeps its content), or the selected board picture |
 | Ctrl+A | Select every key |
 | Escape | Deselect |
+
+**Snapping.** While artwork is dragged, the artwork of the key under the pointer snaps when it comes within 6 screen pixels of one of that key's lines: its left edge to the left Align inset, its centre to the key's centre, its right edge to the right inset, and the same vertically (`src/lib/snapping.ts`). It lands exactly where the Align buttons would put it. Other selected keys' artwork moves by the same amount. The board picture snaps its edges and centre to the board's. Snapping needs the legend's font, so it starts once the font has loaded.
 
 Shortcuts are ignored while a text field or a widget that uses arrow keys (slider, list, menu) has focus. Ctrl also means Cmd. They are defined in `src/lib/keyboard-shortcuts.ts`.
 
@@ -64,6 +66,26 @@ Adding needs exactly one key selected (the key, or layers of it); the new layer 
 
 An added text is a legend like any other: Position, Layout, Character Fill and Typography apply, the **Text** field in Typography (or a double-click on the canvas) changes what it says, and it is outlined on export. An added icon is an icon like any other. Nothing in the artwork file changes: the document stores, per key, the layers added, the artwork layers removed and the stacking order (`LayerEdits` in `src/app/types.ts`), and `composeDesign()` in `src/lib/layers.ts` applies that to the parsed artwork. The canvas, the panels, the template pages and the export all work on the composed design.
 
+### Print preflight
+
+The badge in the canvas's top-left corner checks the design for what would print badly, a quarter of a second after each change (`src/lib/preflight.ts`). It reads **Print-ready**, **N to check before printing** (warnings) or **N print problems** (errors, which the export refuses). Clicking it lists the issues; clicking an issue selects the legend, icon or picture it is about.
+
+| Check | Severity | When |
+| --- | --- | --- |
+| Missing glyph | Problem | A legend's font has no glyph for one of its characters |
+| Font unavailable | Problem | A legend's font failed to load |
+| Off the keycap top | Warning | A legend or icon reaches more than 0.5 units past its key's top face (see Keycap tops), measured on the outlines with rotation and flips |
+| Low contrast | Warning | A legend or icon, with its opacity, stands out less than 3:1 (WCAG) from its cap. Keys with a picture or the board picture under them are skipped |
+| Low resolution | Warning | A picture or the board picture prints below 150 dpi |
+
+Resolution is real print resolution: the templates are A3 sheets at 72 units to the inch (1190.55 × 841.89), and keys reach them unscaled, so a design unit is a printed point. Hidden keys and layers are not checked, as they are not exported. Legends whose font (or the text shaper) is still loading are counted as waiting, not passed.
+
+### Colorways
+
+**Colorways**, above Key Colors in the right panel, apply a whole scheme in one undo step (`src/lib/colorways.ts`): the four Key Colors and the colour of every legend and icon. Eight schemes are built in (Arctic, Midnight, Retro, Sakura, Matcha, Carbon, Ocean, Sunset), and **Shuffle** makes a new one: light or dark caps in one hue with an accent from across the colour wheel.
+
+Every legend colour a colorway gives reads on its cap at 4.5:1 or more (WCAG AA). Keys in a theme group take that group's legend colour; a key given its own cap colour keeps it, and its legends take whichever of the colorway's legend colours reads best on it, else black or white (one of which always reaches 4.5:1). Pictures keep their colours. A test checks every built-in scheme and 500 shuffles.
+
 ### Pictures
 
 A picture is a layer of its key. **Add picture** (in the layer tools or the right panel's **Picture** section) takes PNG, JPEG or WebP files:
@@ -82,7 +104,7 @@ One picture can be laid over the whole keyboard, so a single artwork wraps the s
 
 - It starts covering the area the keys cover, centred. **Fit** shows the whole picture over the board instead; **Fill** covers the board again. **X / Y** move it, measured from the top-left corner of the keys; **W / H** resize it, always in proportion; the **%** field sets its opacity. **Replace board picture** puts another picture in its place, covering the board, with the same opacity; the bin button removes it. Each of these is one undo step.
 - Every key shows the part of the picture under it, cropped to the key's outline, behind the key's own legends, icons and pictures. The gaps between keys show nothing.
-- The **Board picture** layer, under **Keycap tops** in the design page's Layers while there is a picture, shows or hides it everywhere (the template pages and the export too); clicking it selects nothing.
+- The **Board picture** layer, under **Keycap tops** in the design page's Layers while there is a picture, shows or hides it everywhere (the template pages and the export too). Clicking it selects the board picture: all of it then shows faintly, past the keys too, with a dashed outline; a drag on any key moves it (snapping to the board's edges and centre; Alt turns that off; Escape cancels), the arrow keys nudge it and Delete removes it. Clicking a key selects the key again.
 - The template pages carry each key's part into the key's slot with the rest of its content (turned with it, for the two tall keys), so every slot shows its own piece.
 - The export cuts the picture into one piece per key: the whole pixels under the key's box, at the picture's own resolution and as PNG, so the cut loses nothing (a JPEG is not compressed a second time). Each piece is embedded as that key's `<image>` and cropped to its outline by the same `<clipPath>` as its pictures.
 
@@ -97,12 +119,14 @@ The design (its name, Key Colors theme, Language and Sub-legend, keycap **Profil
 - A file is checked field by field. A file that is not a design, comes from a newer version, or has an invalid value is refused whole.
 - Edits for elements the artwork no longer has are left out, and the app says how many.
 - A picture is accepted only if its data really is a PNG or JPEG of the size it claims, within the limits above.
-- The format has a version (4: `profile` and `boardPicture`). Version 1 files (from before layers could be added), version 2 files (from before Language and Sub-legend) and version 3 files (from before the profile and the board picture; they open as Cherry with no board picture) still open.
+- The format has a version (5: `fonts`; 4: `profile` and `boardPicture`). Version 1 files (from before layers could be added), version 2 files (from before Language and Sub-legend), version 3 files (from before the profile and the board picture; they open as Cherry with no board picture) and version 4 files (from before fonts were saved) still open.
 - A Language or Sub-legend layout this version of the app does not have is switched off, and the app says so. A profile it does not have becomes Cherry, likewise.
 - The board picture is checked like any picture, against its own limits.
 - An autosave that cannot be read is kept aside under `keycap-configurator:design:unreadable` rather than overwritten.
 
 Selection, hidden layers and the active page are not saved.
+
+**Copy share link** copies a link that opens this design anywhere (`src/lib/persistence/share-link.ts`). The design file is compressed (deflate) into the link's fragment, `#design=…`, which browsers never send to a server, so the design stays between the people who have the link. Opening it goes through the same checks as opening a file, as one undo step over the design that was open; the fragment is then taken out of the address bar. Pictures are left out of links (they would make them megabytes long), with their edits, and the app says how many; **Save file** keeps them. A link that was cut short, or unpacks to more than 4 MB, is refused. Where the browser does not allow copying, the link is put in the address bar to copy from there.
 
 **Profile** (Cherry, OEM, DSA, XDA, MDA; `src/lib/profiles.ts`) is part of the document: each change is one undo step, and it is autosaved and written to design files as `"profile": "cherry"` and so on.
 
@@ -152,7 +176,9 @@ Some scripts are shaped: their glyphs change with their neighbours (Devanagari c
 
 ### Fonts
 
-The font picker lists the whole Google Fonts catalogue (about 1,960 families) plus any fonts you upload. It only offers the weights and italics each family really has. Uploads take TTF, OTF or WOFF files; the family, weight and style are read from the file. Variable fonts and WOFF2 are refused, so upload the static weights instead. Uploaded fonts last for the session only.
+The font picker lists the whole Google Fonts catalogue (about 1,960 families) plus any fonts you upload. It only offers the weights and italics each family really has. Uploads take TTF, OTF or WOFF files; the family, weight and style are read from the file. Variable fonts and WOFF2 are refused, so upload the static weights instead.
+
+Uploaded fonts are **saved with the design** (the autosave, design files; format version 5): every uploaded variant of each family the design uses (the theme font and any legend's font), as the font file's own bytes. Opening or restoring the design adds them back as uploads before its legends draw. A saved font is checked like an upload, by reading its own tables, and must be the variant it claims to be. A design saves at most 16 font files, each at most 8 MB; larger files (some CJK fonts) are left out and have to be uploaded again. Share links leave fonts out, like pictures. Only upload fonts whose licence lets you embed them in files you share.
 
 A few legends in the artwork are kerned by splitting a word into tspans at absolute positions: Scroll, Control, Print, Alt, Fn, PgUp and PgDn. Those positions only fit the file's own font and size. So a piece that continues its line is drawn from where the previous piece ends, keeping its own letter spacing, both on screen and in the export. With Inter SemiBold at 10 px this lands within 0.1 units of the file. In any other font, style or size, the word stays whole instead of showing gaps such as "Sc roll".
 
@@ -233,9 +259,11 @@ Slot labels ("R2", "R1-1.25", "ADD", …) are drawn as line work in the template
 | `src/lib/layers.ts` | Layers of a key: composing the edited design, add, delete, restack, replace picture |
 | `src/lib/board-picture.ts` | The board picture: placing it, its part under each key, its commands, cutting it per key for the export |
 | `src/lib/profiles.ts` | Keycap profiles |
+| `src/lib/preflight.ts` | Print preflight checks |
+| `src/lib/colorways.ts` | Colorways, shuffling, WCAG contrast |
 | `src/lib/images/` | Pictures: reading uploads into stored PNG/JPEG data, and checking stored data |
 | `src/lib/keyboard-shortcuts.ts` | Shortcut mapping and commands |
-| `src/lib/persistence/` | Design file format, autosave and restore |
+| `src/lib/persistence/` | Design file format, autosave and restore, share links |
 | `src/lib/icons/` | Lucide catalogue, search, on-demand loading of icon shapes |
 | `src/lib/keyboard/` | Keyboard layouts (generated CLDR data and the standard CJK ones), key positions of the board, Language and Sub-legend applied to the artwork |
 | `scripts/keyboard-layouts.ts` | Regenerates `src/lib/keyboard/cldr-layouts.json` (`pnpm keyboards:generate`) |
@@ -256,12 +284,10 @@ Slot labels ("R2", "R1-1.25", "ADD", …) are drawn as line work in the template
 
 ## Not implemented yet
 
-- **Profile does not change the artwork.** The choice is saved with the design, but the artwork exists for one profile only, so every profile is drawn the same.
-- **Dragging the board picture on the canvas.** It is placed with Fit, Fill and the X / Y / W / H fields; a drag on a key moves that key's artwork.
+- **Profile does not change the artwork.** The choice is saved with the design, but the artwork and the manufacturing templates exist for one profile only, so every profile is drawn and printed the same. Each further profile needs its own design and template SVGs (keycap sizes, top faces and slot layout differ by profile); with those in `public/`, the parsing, slot map and export work as they do now.
 - **Languages without a keyboard layout.** The Language and Sub-legend pickers offer the languages that have a keyboard layout (CLDR plus the four standard ones). Google Fonts publishes no list of the languages its fonts cover, only scripts, so a language without a layout has nothing to put on the keys; its script's fonts are still in the font picker.
 - **The Language setting changes the 47 character keys only.** Esc, Tab, Shift, Ctrl and the other named keys keep their English legends.
 - **Text alignment, underline, the "+" fill button and Add to Cart.** These are shown but disabled or inert.
-- **Snapping while dragging, resizing or rotating with the mouse, duplicating a layer, and locking a picture's position.** A drag moves artwork freely; size and angle are set in the right panel.
+- **Resizing or rotating with the mouse, duplicating a layer, and locking a picture's position.** Size and angle are set in the right panel.
 - **Pictures in the preview cover the cap's shading.** They are drawn above the preview's shadow overlay, like legends, so a key filled with a picture looks flat on the design page.
-- **Uploaded fonts are not saved.** A restored or opened design that uses an uploaded font needs that font uploaded again.
 - **Sharing by link and pricing.** See `docs/recon/reference/GAP_ANALYSIS.md` for what each needs.

@@ -164,7 +164,7 @@ describe('layer tools', () => {
     const { canvas, cap } = await setup()
     const press = (x: number, y: number) => {
       fireEvent.pointerDown(cap(KEY_A), { pointerId: 1, button: 0, clientX: 100, clientY: 100 })
-      fireEvent.pointerMove(window, { pointerId: 1, clientX: 100 + x, clientY: 100 + y })
+      fireEvent.pointerMove(window, { pointerId: 1, clientX: 100 + x, clientY: 100 + y, altKey: true })
     }
     press(8, 6)
     fireEvent.pointerUp(window, { pointerId: 1 })
@@ -214,6 +214,7 @@ describe('saving designs with layers', () => {
     keyboard: { language: null, subLegend: null },
     profile: 'cherry' as const,
     boardPicture: null,
+    fonts: [],
   }
 
   it('restores autosaved layers and pictures on load', async () => {

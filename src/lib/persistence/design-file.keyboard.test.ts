@@ -19,6 +19,7 @@ const sample: SavedDesign = {
   keyboard: { language: 'de-t-k0-chromeos', subLegend: 'hi-t-k0-windows' },
   profile: 'cherry',
   boardPicture: null,
+  fonts: [],
 }
 
 const fileWith = (patch: Record<string, unknown>): string =>
@@ -26,7 +27,7 @@ const fileWith = (patch: Record<string, unknown>): string =>
 
 describe('design files with a language and sub-legends', () => {
   it('round-trips the Language and Sub-legend settings, sub-legend edits and deletions', () => {
-    expect(DESIGN_FILE_VERSION).toBe(4)
+    expect(DESIGN_FILE_VERSION).toBe(5)
     expect(JSON.parse(serializeDesign(sample)).keyboard).toEqual(sample.keyboard)
     expect(parseDesign(serializeDesign(sample), artwork)).toEqual({ ok: true, design: sample, droppedIds: [] })
   })

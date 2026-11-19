@@ -24,6 +24,7 @@ const sample: SavedDesign = {
   keyboard: { language: null, subLegend: null },
   profile: 'cherry',
   boardPicture: null,
+  fonts: [],
 }
 
 /** A file with one top-level field replaced. */

@@ -132,6 +132,7 @@ describe('restore', () => {
       keyboard: { language: null, subLegend: null },
       profile: 'cherry',
       boardPicture: null,
+      fonts: [],
     }))
     expect(restoreAutosave(store, storage, artwork)).toEqual({ status: 'restored', droppedIds: ['svg-text-9999'] })
     const state = store.getState()

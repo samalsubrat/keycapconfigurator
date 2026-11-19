@@ -19,6 +19,7 @@ const sample: SavedDesign = {
   keyboard: { language: null, subLegend: null },
   profile: 'xda',
   boardPicture: board,
+  fonts: [],
 }
 
 const fileWith = (patch: Record<string, unknown>): string =>
@@ -30,10 +31,10 @@ const errorOf = (text: string): string | null => {
 }
 
 describe('design files with a keycap profile and a board picture', () => {
-  it('writes and reads back the profile and the board picture (version 4)', () => {
-    expect(DESIGN_FILE_VERSION).toBe(4)
+  it('writes and reads back the profile and the board picture', () => {
+    expect(DESIGN_FILE_VERSION).toBe(5)
     const file = JSON.parse(serializeDesign(sample))
-    expect(file).toMatchObject({ format: DESIGN_FILE_FORMAT, version: 4, profile: 'xda', boardPicture: board })
+    expect(file).toMatchObject({ format: DESIGN_FILE_FORMAT, version: 5, profile: 'xda', boardPicture: board })
     expect(parseDesign(serializeDesign(sample), artwork)).toEqual({ ok: true, design: sample, droppedIds: [] })
     const without = { ...sample, boardPicture: null }
     expect(parseDesign(serializeDesign(without), artwork)).toEqual({ ok: true, design: without, droppedIds: [] })
@@ -45,7 +46,7 @@ describe('design files with a keycap profile and a board picture', () => {
   })
 
   it('opens a version 3 file with the default profile and no board picture', () => {
-    const v3 = fileWith({ version: 3, profile: undefined, boardPicture: undefined })
+    const v3 = fileWith({ version: 3, profile: undefined, boardPicture: undefined, fonts: undefined })
     expect(parseDesign(v3, artwork)).toEqual({ ok: true, design: { ...sample, profile: 'cherry', boardPicture: null }, droppedIds: [] })
   })
 

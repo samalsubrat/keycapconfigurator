@@ -8,6 +8,7 @@ import type { SvgModels } from '@/lib/svg/use-svg-models'
 import { useEditorStore } from '@/store/editor-store'
 import DesignCanvas from './DesignCanvas'
 import ExportButton from './ExportButton'
+import Preflight from './Preflight'
 import TemplateCanvas from './TemplateCanvas'
 
 interface MainAreaProps {
@@ -27,6 +28,11 @@ const MainArea = ({ models, design, tops, error }: MainAreaProps) => {
         <div className="relative flex flex-col flex-1 h-lvh">
             {error && <div className="p-4 text-sm text-destructive">Error: {error}</div>}
             {!error && !models && <span className="p-4 text-sm text-muted-foreground">Loading SVG...</span>}
+            {models && design && (
+                <div className="absolute left-3 top-3 z-20">
+                    <Preflight design={design} tops={tops} />
+                </div>
+            )}
             {models && design && !sheet && <DesignCanvas model={design} tops={tops ?? undefined} />}
             {models && design && sheet && (
                 <>

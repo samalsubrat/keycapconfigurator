@@ -1,7 +1,9 @@
 'use client'
 
 import React, { useCallback, useId, useMemo, useRef, useState } from 'react'
+import { BOARD_PICTURE_LAYER_ID, isBoardPictureSelected } from '@/lib/board-picture'
 import { isLayerId } from '@/lib/layers'
+import type { SnapGuide } from '@/lib/snapping'
 import { DESIGN_PREFIX, type DesignLegend, type DesignModel } from '@/lib/svg/design-model'
 import { numbers } from '@/lib/svg/geometry'
 import { KEY_TOPS_LAYER_ID, type KeyTop } from '@/lib/svg/key-tops'
@@ -11,7 +13,7 @@ import { KeyCap, KeyContent, KeySelectionOutline, KeyTopOutline } from './KeyVie
 import SvgNodeView from './SvgNodeView'
 import { useLayerDrag } from './use-layer-drag'
 import { MAX_ZOOM, MIN_ZOOM, useCanvasZoom, ZOOM_STEP, type CanvasView } from './use-canvas-zoom'
-import { SCREEN_STROKE_CSS, ZOOM_VARIABLE } from './screen-strokes'
+import { SCREEN_STROKE_1, SCREEN_STROKE_2, SCREEN_STROKE_CSS, ZOOM_VARIABLE } from './screen-strokes'
 import { ZoomIn, ZoomOut } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ButtonGroup } from '@/components/ui/button-group'
@@ -113,6 +115,41 @@ function KeyTops({ model, tops }: { model: DesignModel; tops: ReadonlyMap<string
   )
 }
 
+/** The selected board picture (from its layer): when `part` is 'ghost', all of it, faint, under the keys, so where it lies past them shows; when 'outline', its edge. */
+function SelectedBoardPicture({ refId, part }: { refId: string; part: 'ghost' | 'outline' }) {
+  const box = useEditorStore(s => (
+    isBoardPictureSelected(s.selection) && !s.hiddenIds.includes(BOARD_PICTURE_LAYER_ID) ? s.boardPicture?.box ?? null : null
+  ))
+  if (!box) return null
+  if (part === 'ghost') return <use data-board-picture-ghost="" href={`#${refId}`} opacity={0.3} pointerEvents="none" />
+  return (
+    <rect
+      data-board-picture-outline=""
+      x={box.x} y={box.y} width={box.w} height={box.h}
+      fill="none" stroke="#3b82f6" strokeWidth={2} strokeDasharray="8 4"
+      className={SCREEN_STROKE_2} vectorEffect="non-scaling-stroke"
+    />
+  )
+}
+
+/** The snap lines a drag holds to (use-layer-drag.ts). */
+function SnapGuides({ guides }: { guides: SnapGuide[] }) {
+  if (guides.length === 0) return null
+  return (
+    <g data-layer="snap-guides" pointerEvents="none">
+      {guides.map(g => (
+        <line
+          key={`${g.axis}:${g.at}`}
+          data-snap-guide={g.axis}
+          x1={g.axis === 'x' ? g.at : g.from} x2={g.axis === 'x' ? g.at : g.to}
+          y1={g.axis === 'x' ? g.from : g.at} y2={g.axis === 'x' ? g.to : g.at}
+          stroke="#ec4899" strokeWidth={1} className={SCREEN_STROKE_1} vectorEffect="non-scaling-stroke"
+        />
+      ))}
+    </g>
+  )
+}
+
 /**
  * The design page: the preview rendered from the parsed tree as per-key
  * components. Click selects a key, shift-click adds or removes one, a click
@@ -126,7 +163,7 @@ const DesignCanvas = ({ model, tops }: DesignCanvasProps) => {
 
   const paintOrder = useMemo(() => [...model.keys].sort((a, b) => a.docIndex - b.docIndex), [model])
 
-  const { onPointerDown, consumeClick } = useLayerDrag(model)
+  const { onPointerDown, consumeClick, guides } = useLayerDrag(model)
   const viewportRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const zoom = useCanvasZoom(viewportRef, contentRef)
@@ -195,6 +232,7 @@ const DesignCanvas = ({ model, tops }: DesignCanvasProps) => {
               <style>{SCREEN_STROKE_CSS}</style>
               <BoardPictureDef id={boardPictureId} />
             </defs>
+            <SelectedBoardPicture refId={boardPictureId} part="ghost" />
             <g data-layer="keys">
               {paintOrder.map(key => (
                 <KeyCap key={key.id} keyModel={key} />
@@ -224,7 +262,9 @@ const DesignCanvas = ({ model, tops }: DesignCanvasProps) => {
               {model.keys.map(key => (
                 <KeySelectionOutline key={key.id} keyModel={key} />
               ))}
+              <SelectedBoardPicture refId={boardPictureId} part="outline" />
             </g>
+            <SnapGuides guides={guides} />
           </svg>
           {editingLegend && (
             <LegendEditor key={editingLegend.id} legend={editingLegend} model={model} onClose={() => setEditingId(null)} />

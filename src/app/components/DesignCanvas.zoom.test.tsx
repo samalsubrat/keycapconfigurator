@@ -122,7 +122,7 @@ describe('zooming the design canvas', () => {
     const before = content.style.transform
     const svg = screen.getByTestId('design-canvas')
     fireEvent.pointerDown(svg, { pointerId: 1, button: 0, clientX: 500, clientY: 300 })
-    fireEvent.pointerMove(window, { pointerId: 1, clientX: 450, clientY: 280 })
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 450, clientY: 280, altKey: true })
     fireEvent.pointerUp(window, { pointerId: 1 })
     fireEvent.click(svg)
     expect(content.style.transform).not.toBe(before)
@@ -142,7 +142,7 @@ describe('zooming the design canvas', () => {
       if (press.space) fireEvent.keyDown(window, { code: 'Space', key: ' ' })
       const before = content.style.transform
       fireEvent.pointerDown(cap(KEY_A), { pointerId: 2, button: press.button, clientX: 400, clientY: 300 })
-      fireEvent.pointerMove(window, { pointerId: 2, clientX: 300, clientY: 300 })
+      fireEvent.pointerMove(window, { pointerId: 2, clientX: 300, clientY: 300, altKey: true })
       fireEvent.pointerUp(window, { pointerId: 2 })
       fireEvent.keyUp(window, { code: 'Space', key: ' ' })
       expect(content.style.transform, JSON.stringify(press)).not.toBe(before)
@@ -158,7 +158,7 @@ describe('zooming the design canvas', () => {
     // The board drawn twice its size: two pixels are one unit.
     svg.getBoundingClientRect = () => new DOMRect(0, 0, vw * 2, vh * 2)
     fireEvent.pointerDown(cap(KEY_A), { pointerId: 3, button: 0, clientX: 100, clientY: 100 })
-    fireEvent.pointerMove(window, { pointerId: 3, clientX: 120, clientY: 110 })
+    fireEvent.pointerMove(window, { pointerId: 3, clientX: 120, clientY: 110, altKey: true })
     fireEvent.pointerUp(window, { pointerId: 3 })
     expect(state().overrides['svg-text-31']).toEqual({ dx: 10, dy: 5 })
   })

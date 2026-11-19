@@ -1,9 +1,11 @@
 'use client'
 
 import React, { useRef } from 'react'
-import { FileDown, FolderOpen, X } from 'lucide-react'
+import { FileDown, FolderOpen, Link2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { addSavedFonts } from '@/lib/fonts/font-store'
 import { designFileName, parseDesign, savedDesignOf, serializeDesign } from '@/lib/persistence/design-file'
+import { shareLink } from '@/lib/persistence/share-link'
 import type { DesignModel } from '@/lib/svg/design-model'
 import { editorStore, useEditorStore } from '@/store/editor-store'
 
@@ -38,6 +40,7 @@ export async function openDesignFile(file: File, design: DesignModel): Promise<v
     setNotice({ kind: 'error', text: `Could not open “${file.name}”. ${result.error}` })
     return
   }
+  addSavedFonts(result.design.fonts)
   importDesign(result.design)
   const dropped = result.droppedIds.length
   setNotice({
@@ -47,8 +50,27 @@ export async function openDesignFile(file: File, design: DesignModel): Promise<v
 }
 
 /**
- * Download the design as a JSON file, or open one. The same format is used
- * for autosave, so a downloaded file always opens again.
+ * Copy a link that holds the whole design (without its pictures; see
+ * share-link.ts). Where the browser does not allow copying, the link is put
+ * in the address bar instead. Exported for tests.
+ */
+export async function copyShareLink(): Promise<void> {
+  const { setNotice } = editorStore.getState()
+  const { url, pictures, fonts } = await shareLink(savedDesignOf(editorStore.getState()), window.location.href)
+  const missing = [pictures > 0 ? `${pictures} picture${pictures === 1 ? '' : 's'}` : '', fonts > 0 ? `${fonts} uploaded font file${fonts === 1 ? '' : 's'}` : ''].filter(Boolean)
+  const left = missing.length > 0 ? ` Links leave out pictures and uploaded fonts (${missing.join(' and ')} here); use “Save file” to share them.` : ''
+  try {
+    await navigator.clipboard.writeText(url)
+    setNotice({ kind: 'info', text: `Link copied: anyone who opens it gets this design.${left}` })
+  } catch {
+    window.history.replaceState(window.history.state, '', url)
+    setNotice({ kind: 'info', text: `This browser did not allow copying, so the link is in the address bar: copy it from there.${left}` })
+  }
+}
+
+/**
+ * Download the design as a JSON file, open one, or copy a link to it. The
+ * same format is used for autosave, so a downloaded file always opens again.
  */
 const DesignFileControls = ({ design }: { design: DesignModel | null }) => {
   const inputRef = useRef<HTMLInputElement>(null)
@@ -85,6 +107,13 @@ const DesignFileControls = ({ design }: { design: DesignModel | null }) => {
           onChange={onFile}
           data-testid='design-file-input'
         />
+        <Button
+          type='button' variant='outline' size='sm' className='col-span-2'
+          title='Copy a link that opens this design (pictures are left out)'
+          onClick={() => { void copyShareLink() }}
+        >
+          <Link2 /> Copy share link
+        </Button>
       </div>
       {notice && (
         <div

@@ -1,5 +1,7 @@
 import type { AddedLayer, BoardPicture, ElementOverrides, ElementStyleOverride, KeycapProfile, KeyLayers, LayerEdits, SVGTheme } from '@/app/types'
+import { base64Bytes, base64ToBytes } from '@/lib/base64'
 import { BOARD_PICTURE_LIMITS } from '@/lib/board-picture'
+import { inspectFontBytes, MAX_SAVED_FONT_BYTES, MAX_SAVED_FONTS, savedFontsOf, type SavedFont } from '@/lib/fonts/font-store'
 import { isIconName } from '@/lib/icons/lucide'
 import { MAX_DESIGN_PICTURE_BYTES, pictureBytes, pictureProblem } from '@/lib/images/picture-data'
 import { DEFAULT_KEYBOARD, keyOfSubLegend, subLegendId, type KeyboardSettings } from '@/lib/keyboard/apply'
@@ -15,17 +17,18 @@ import type { DesignModel } from '@/lib/svg/design-model'
  * a restored session can never disagree.
  *
  * Only the document is saved (name, theme, overrides, layer changes with
- * their pictures, Language and Sub-legend, keycap profile, board picture).
+ * their pictures, Language and Sub-legend, keycap profile, board picture),
+ * with the uploaded fonts it uses.
  * Selection, hidden layers, the active page and undo history are view state
  * and stay out.
  *
  * Versions: 1 had no `layers`; 2 added it; 3 added `keyboard`; 4 added
- * `profile` and `boardPicture`.
+ * `profile` and `boardPicture`; 5 added `fonts`.
  */
 
 export const DESIGN_FILE_FORMAT = 'keycap-configurator.design'
 /** Bump when the shape changes, and add a step to `migrate`. */
-export const DESIGN_FILE_VERSION = 4
+export const DESIGN_FILE_VERSION = 5
 
 export interface SavedDesign {
   name: string
@@ -35,15 +38,27 @@ export interface SavedDesign {
   keyboard: KeyboardSettings
   profile: KeycapProfile
   boardPicture: BoardPicture | null
+  /** The uploaded fonts the design uses, so it opens with them anywhere. */
+  fonts: SavedFont[]
 }
 
-interface DesignFileV4 extends SavedDesign {
+interface DesignFileV5 extends SavedDesign {
   format: typeof DESIGN_FILE_FORMAT
-  version: 4
+  version: 5
 }
 
-/** The saved part of the editor's state: what autosave and "Save file" write. */
-export function savedDesignOf(state: Omit<SavedDesign, 'name'> & { designName: string }): SavedDesign {
+/** Font families the design names: the theme's and those of every legend override. */
+export function familiesUsed(theme: SVGTheme, overrides: ElementOverrides): Set<string> {
+  const families = new Set([theme.fontFamily])
+  for (const override of Object.values(overrides)) if (override.fontFamily) families.add(override.fontFamily)
+  return families
+}
+
+/**
+ * The saved part of the editor's state: what autosave and "Save file" write,
+ * with the uploaded fonts of the families it uses (font-store.ts).
+ */
+export function savedDesignOf(state: Omit<SavedDesign, 'name' | 'fonts'> & { designName: string }): SavedDesign {
   return {
     name: state.designName,
     theme: state.theme,
@@ -52,6 +67,7 @@ export function savedDesignOf(state: Omit<SavedDesign, 'name'> & { designName: s
     keyboard: state.keyboard,
     profile: state.profile,
     boardPicture: state.boardPicture,
+    fonts: savedFontsOf(familiesUsed(state.theme, state.overrides)),
   }
 }
 
@@ -74,9 +90,9 @@ export function elementKindOf(model: DesignModel): ElementKindOf {
 }
 
 export function serializeDesign(design: SavedDesign): string {
-  const file: DesignFileV4 = {
+  const file: DesignFileV5 = {
     format: DESIGN_FILE_FORMAT,
-    version: 4,
+    version: 5,
     name: design.name,
     theme: design.theme,
     overrides: design.overrides,
@@ -84,6 +100,7 @@ export function serializeDesign(design: SavedDesign): string {
     keyboard: design.keyboard,
     profile: design.profile,
     boardPicture: design.boardPicture,
+    fonts: design.fonts,
   }
   return JSON.stringify(file, null, 2)
 }
@@ -176,6 +193,12 @@ function migrate(file: Record<string, unknown>, version: number): Record<string,
     }
     current = { ...current, version: 4, profile: DEFAULT_PROFILE, boardPicture: null }
     v = 4
+  }
+  if (v === 4) {
+    // Version 4 kept no fonts.
+    if (Object.hasOwn(current, 'fonts')) throw new Invalid('unknown field "fonts"')
+    current = { ...current, version: 5, fonts: [] }
+    v = 5
   }
   if (v === DESIGN_FILE_VERSION) return current
   throw new Invalid(`no migration from version ${version}`)
@@ -379,6 +402,43 @@ function readBoardPicture(value: unknown): BoardPicture | null {
   return picture
 }
 
+const FONT_FIELDS = ['family', 'weight', 'style', 'data']
+
+/**
+ * The saved fonts. Each must be a font file within the limits that really
+ * is the variant it says (its own tables are read, as for an upload).
+ */
+function readFonts(value: unknown): SavedFont[] {
+  if (!Array.isArray(value) || value.length > MAX_SAVED_FONTS) throw new Invalid(`"fonts" must be a list of at most ${MAX_SAVED_FONTS} fonts`)
+  const fonts: SavedFont[] = []
+  value.forEach((item: unknown, i: number) => {
+    const where = `fonts[${i}]`
+    if (!isRecord(item)) throw new Invalid(`${where} must be an object`)
+    for (const name of Object.keys(item)) {
+      if (!FONT_FIELDS.includes(name)) throw new Invalid(`${where} has an unknown field "${name}"`)
+    }
+    const { family, weight, style, data } = item
+    if (!isFamily(family) || !isWeight(weight) || (style !== 'normal' && style !== 'italic') || typeof data !== 'string') {
+      throw new Invalid(`${where} is not a complete font`)
+    }
+    if (base64Bytes(data) > MAX_SAVED_FONT_BYTES) throw new Invalid(`${where} is larger than ${MAX_SAVED_FONT_BYTES / 1_000_000} MB`)
+    const bytes = base64ToBytes(data)
+    if (!bytes || bytes.length === 0) throw new Invalid(`${where}.data is not base64`)
+    let found
+    try {
+      found = inspectFontBytes(bytes.slice().buffer, family)
+    } catch (err) {
+      throw new Invalid(`${where} cannot be used: ${err instanceof Error ? err.message : String(err)}`)
+    }
+    if (found.family !== family || found.weight !== weight || found.style !== style) {
+      throw new Invalid(`${where} is ${found.family} ${found.weight} ${found.style}, not ${family} ${weight} ${style}`)
+    }
+    if (fonts.some(f => f.family === family && f.weight === weight && f.style === style)) throw new Invalid(`${where} is saved twice`)
+    fonts.push({ family, weight, style, data })
+  })
+  return fonts
+}
+
 /**
  * Read a saved design, checking every value. A file that is not a design,
  * comes from a newer version, or has a malformed value is refused as a whole
@@ -409,7 +469,7 @@ export function parseDesign(text: string, base: DesignModel): ParseResult {
   try {
     const file = migrate(data, version)
     for (const name of Object.keys(file)) {
-      if (!['format', 'version', 'name', 'theme', 'overrides', 'layers', 'keyboard', 'profile', 'boardPicture'].includes(name)) throw new Invalid(`unknown field "${name}"`)
+      if (!['format', 'version', 'name', 'theme', 'overrides', 'layers', 'keyboard', 'profile', 'boardPicture', 'fonts'].includes(name)) throw new Invalid(`unknown field "${name}"`)
     }
     const name = file.name
     if (typeof name !== 'string' || name.length > MAX_NAME) throw new Invalid('"name" must be text')
@@ -417,11 +477,12 @@ export function parseDesign(text: string, base: DesignModel): ParseResult {
     const keyboard = readKeyboard(file.keyboard)
     const profile = readProfile(file.profile)
     const boardPicture = readBoardPicture(file.boardPicture)
+    const fonts = readFonts(file.fonts)
     const read = readLayers(file.layers, base)
     const { overrides, droppedIds } = readOverrides(file.overrides, elementKindOf(composeDesign(base, read.layers, keyboard.keyboard)))
     return {
       ok: true,
-      design: { name, theme, overrides, layers: read.layers, keyboard: keyboard.keyboard, profile: profile.profile, boardPicture },
+      design: { name, theme, overrides, layers: read.layers, keyboard: keyboard.keyboard, profile: profile.profile, boardPicture, fonts },
       droppedIds: [...keyboard.droppedIds, ...profile.droppedIds, ...read.droppedIds, ...droppedIds],
     }
   } catch (err) {

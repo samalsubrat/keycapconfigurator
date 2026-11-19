@@ -4,7 +4,7 @@ import { cropPicture, loadPicture, type PixelRect } from '@/lib/images/load-pict
 import type { PictureLimits } from '@/lib/images/picture-data'
 import type { DesignKey, DesignModel } from '@/lib/svg/design-model'
 import type { Box } from '@/lib/svg/geometry'
-import type { EditorState } from '@/store/editor-store'
+import type { EditorState, PatchOptions } from '@/store/editor-store'
 
 /**
  * The board picture: one picture laid over the whole keyboard. It is not a
@@ -148,10 +148,17 @@ export async function setBoardPictureFile(store: Store, design: DesignModel, fil
   return true
 }
 
-/** Remove the board picture. Returns false if there was none. */
+/** Whether the board picture itself is what is selected (selected from its layer). */
+export function isBoardPictureSelected(selection: readonly string[]): boolean {
+  return selection.length === 1 && selection[0] === BOARD_PICTURE_LAYER_ID
+}
+
+/** Remove the board picture (and take it out of the selection). Returns false if there was none. */
 export function removeBoardPicture(store: Store): boolean {
   if (!store.getState().boardPicture) return false
   store.getState().applyPatch(draft => { draft.boardPicture = null })
+  const { selection, select } = store.getState()
+  if (selection.includes(BOARD_PICTURE_LAYER_ID)) select(selection.filter(id => id !== BOARD_PICTURE_LAYER_ID))
   return true
 }
 
@@ -163,14 +170,18 @@ export function placeBoardPicture(store: Store, design: DesignModel, mode: Board
   })
 }
 
-/** Move or resize the board picture (design units; the size must be positive). */
-export function setBoardPictureBox(store: Store, box: Box): void {
+/**
+ * Move or resize the board picture (design units; the size must be
+ * positive). Quick changes merge into one step; a canvas drag passes its own
+ * gesture step.
+ */
+export function setBoardPictureBox(store: Store, box: Box, options: PatchOptions = { coalesceKey: 'board-picture:box' }): void {
   if (![box.x, box.y, box.w, box.h].every(Number.isFinite) || box.w <= 0 || box.h <= 0) return
   store.getState().applyPatch(
     draft => {
       if (draft.boardPicture) draft.boardPicture.box = { x: round3(box.x), y: round3(box.y), w: round3(box.w), h: round3(box.h) }
     },
-    { coalesceKey: 'board-picture:box' },
+    options,
   )
 }
 
