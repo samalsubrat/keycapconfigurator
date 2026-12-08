@@ -209,9 +209,10 @@ describe('dragging artwork on the design canvas', () => {
     expect(state().overrides).toEqual({})
     expect(state().selection).toEqual([])
 
+    // Empty canvas draws a selection box (use-marquee.ts): it moves no artwork.
     drag(svg, [[40, 40]])
     expect(state().overrides).toEqual({})
-    expect(state().selection).toEqual([])
+    act(() => state().clearSelection())
 
     // Dragging a blank key selects it; there is nothing to move.
     drag(cap(KEY_SPACE), [[40, 40]])

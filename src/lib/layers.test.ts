@@ -163,7 +163,7 @@ describe('composeDesign', () => {
 })
 
 describe('addLayer', () => {
-  it('adds a text layer as one undo step, selects it, and centres it on its key', () => {
+  it('adds a text layer as one undo step, selects it, and centres it on its key (down the key, on its top face)', () => {
     const { store, get, design, key } = setup()
     const id = addLayer(store, design(), KEY_A, { kind: 'text' })
     expect(id).toBe(`${KEY_A}-add1`)
@@ -176,7 +176,9 @@ describe('addLayer', () => {
     const measured = measureGroups(groupArtwork(design(), [legend], []), get().overrides, get().theme, getLoadedFont)
     if (!measured.ok) throw new Error('not measured')
     expect(centreOf(measured.groups[0].box).x).toBeCloseTo(centreOf(key(KEY_A).box).x, 2)
-    expect(centreOf(measured.groups[0].box).y).toBeCloseTo(centreOf(key(KEY_A).box).y, 2)
+    const face = key(KEY_A).top?.box
+    if (!face) throw new Error('no top face')
+    expect(centreOf(measured.groups[0].box).y).toBeCloseTo(centreOf(face).y, 2)
 
     get().undo()
     expect(get().layers).toEqual({})

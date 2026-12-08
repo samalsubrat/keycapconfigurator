@@ -40,6 +40,18 @@ export interface KeyTop {
 
 const round2 = (n: number): number => Math.round(n * 100) / 100
 
+/**
+ * The design with each key's top face on the key (DesignKey.top). The
+ * artwork model is not changed: keys with a face are new objects.
+ */
+export function attachKeyTops(design: DesignModel, tops: ReadonlyMap<string, KeyTop>): DesignModel {
+  const keys = design.keys.map(key => {
+    const top = tops.get(key.id)
+    return top ? { ...key, top } : key
+  })
+  return { ...design, keys, keyById: new Map(keys.map(key => [key.id, key])) }
+}
+
 /** Each design key's top face, by key id. Keys without a slot, or whose slot has no top drawn, have none. */
 export function keyTops(design: DesignModel, templates: Record<SheetId, TemplateModel>, slotMap: SlotMap): Map<string, KeyTop> {
   const tops = new Map<string, KeyTop>()

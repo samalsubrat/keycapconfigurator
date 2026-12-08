@@ -114,7 +114,7 @@ describe('zooming the design canvas', () => {
     expect(scale()).toBe(1)
   })
 
-  it('pans when empty canvas is dragged, without deselecting', () => {
+  it('draws a selection box, not a pan, when empty canvas is dragged with the left button', () => {
     const { viewport, content, scale } = setup()
     act(() => state().select(KEY_A))
     act(() => { viewport.dispatchEvent(new WheelEvent('wheel', { deltaY: -500, clientX: 500, clientY: 300, bubbles: true, cancelable: true })) })
@@ -125,8 +125,8 @@ describe('zooming the design canvas', () => {
     fireEvent.pointerMove(window, { pointerId: 1, clientX: 450, clientY: 280, altKey: true })
     fireEvent.pointerUp(window, { pointerId: 1 })
     fireEvent.click(svg)
-    expect(content.style.transform).not.toBe(before)
-    expect(state().selection).toEqual([KEY_A])
+    // The view stays put; panning is Space + drag or the middle button.
+    expect(content.style.transform).toBe(before)
     // A click on empty canvas without moving still deselects.
     fireEvent.pointerDown(svg, { pointerId: 1, button: 0, clientX: 500, clientY: 300 })
     fireEvent.pointerUp(window, { pointerId: 1 })

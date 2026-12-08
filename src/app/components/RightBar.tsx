@@ -23,12 +23,12 @@ import { scriptsOf, subsetOfScript } from '@/lib/fonts/scripts'
 import { useShaper } from '@/lib/fonts/shaping'
 import { legendFontSpec } from '@/lib/fonts/legend-outline'
 import {
-  BOARD_PICTURE_LAYER_ID, BOARD_PICTURE_LIMITS, boardBounds, placeBoardPicture, removeBoardPicture,
+  BOARD_PICTURE_LAYER_ID, BOARD_PICTURE_LIMITS, boardBounds, isBoardPictureSelected, placeBoardPicture, removeBoardPicture,
   setBoardPictureBox, setBoardPictureFile, setBoardPictureOpacity,
 } from '@/lib/board-picture'
 import { applyColorway, COLORWAYS, shuffleColorway, type Colorway } from '@/lib/colorways'
 import { PICTURE_ACCEPT } from '@/lib/images/load-picture'
-import { addPictureFile, replacePictureFile } from '@/lib/layers'
+import { addPictureFile, removeLayers, replacePictureFile } from '@/lib/layers'
 import {
   alignGroups, groupArtwork, groupPosition, measureGroups, moveGroups, placePictures, resizeGroups,
   type AlignMode, type OverridePatches,
@@ -66,6 +66,11 @@ const KEY_COLORS: { key: ThemeColorKey; label: string }[] = [
   { key: 'navColor', label: 'Navigation' },
 ]
 
+/**
+ * Align buttons: across the key (left, centre, right) and down it (top,
+ * middle, bottom). While text is selected the across-the-key ones are the
+ * Typography section's text alignment instead, so each shows only once.
+ */
 const ALIGN_BUTTONS: { mode: AlignMode; label: string; Icon: React.ComponentType }[][] = [
   [
     { mode: 'left', label: 'Align left', Icon: AlignStartVertical },
@@ -77,6 +82,13 @@ const ALIGN_BUTTONS: { mode: AlignMode; label: string; Icon: React.ComponentType
     { mode: 'vcenter', label: 'Align vertical centres', Icon: AlignCenterHorizontal },
     { mode: 'bottom', label: 'Align bottom', Icon: AlignVerticalJustifyEnd },
   ],
+]
+
+/** Text alignment in Typography: the across-the-key Align buttons, as text-align icons. */
+const TEXT_ALIGN_BUTTONS: { mode: AlignMode; label: string; Icon: React.ComponentType }[] = [
+  { mode: 'left', label: 'Align left', Icon: TextAlignStart },
+  { mode: 'hcenter', label: 'Align horizontal centres', Icon: TextAlignCenter },
+  { mode: 'right', label: 'Align right', Icon: TextAlignEnd },
 ]
 
 // ── Number field: shows a shared value, "Mixed", or nothing ──
@@ -305,12 +317,16 @@ function ColorwaySwatch({ colorway }: { colorway: Colorway }) {
   )
 }
 
-function Colorways({ design }: { design: DesignModel | null }) {
+/**
+ * The colorways. While the board picture covers the caps, a colorway can only
+ * show through its legend colours, and the section says so.
+ */
+function Colorways({ design, legendsOnly }: { design: DesignModel | null; legendsOnly: boolean }) {
   const apply = (colorway: Colorway) => { if (design) applyColorway(editorStore, design, colorway) }
   return (
     <div className='space-y-1.5' data-testid='colorways'>
       <div className='flex items-center justify-between'>
-        <h3 className='text-black font-semibold text-sm'>Colorways</h3>
+        <h3 className='text-black font-semibold text-sm'>{legendsOnly ? 'Colorways: legend colours' : 'Colorways'}</h3>
         <Button
           variant='ghost' size='xs' disabled={!design}
           title='A new colour scheme, with legends that read well on every cap'
@@ -319,6 +335,11 @@ function Colorways({ design }: { design: DesignModel | null }) {
           <Dices className='size-3.5' /> Shuffle
         </Button>
       </div>
+      {legendsOnly && (
+        <p className='text-xs text-muted-foreground' data-testid='colorways-note'>
+          The board picture covers the caps, so a colorway here changes the legend and icon colours only.
+        </p>
+      )}
       <div className='grid grid-cols-4 gap-1'>
         {COLORWAYS.map(colorway => (
           <button
@@ -326,7 +347,7 @@ function Colorways({ design }: { design: DesignModel | null }) {
             type='button'
             disabled={!design}
             aria-label={`Colorway ${colorway.name}`}
-            title={`${colorway.name}: sets the key colours and every legend's colour (one undo step)`}
+            title={legendsOnly ? `${colorway.name}: sets every legend's and icon's colour (one undo step)` : `${colorway.name}: sets the key colours and every legend's colour (one undo step)`}
             className='cursor-pointer rounded-sm p-0.5 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50'
             onClick={() => apply(colorway)}
           >
@@ -348,6 +369,7 @@ const RightBar = ({ design }: RightBarProps) => {
   const theme = useEditorStore(s => s.theme)
   const overrides = useEditorStore(s => s.overrides)
   const selection = useEditorStore(s => s.selection)
+  const boardCoversCaps = useEditorStore(s => s.boardPicture !== null && !s.hiddenIds.includes(BOARD_PICTURE_LAYER_ID))
   // Re-render when fonts load, so measurements and variant lists update.
   const fontStatus = useFontStore(s => s.variants)
   const fontErrors = useFontStore(s => s.errors)
@@ -568,15 +590,22 @@ const RightBar = ({ design }: RightBarProps) => {
     return null
   })()
 
-  return (
-    <>
-      <div className='bg-white w-64 border-l border-gray-300 h-dvh overflow-y-auto rounded-lg shadow-lg'>
+  // ── What the panel shows: the controls for what is selected, first ──
+  const boardSelected = isBoardPictureSelected(selection)
+  const allIn = (map: ReadonlyMap<string, unknown> | undefined) => selection.length > 0 && map !== undefined && selection.every(id => map.has(id))
+  const onlyIcons = allIn(design?.iconById)
+  const onlyImages = allIn(design?.imageById)
+  const onlyLegends = allIn(design?.legendById)
+  const keySelected = selection.some(id => design?.keyById.has(id) ?? false)
+  const keysWithOwnColour = keys.filter(k => overrides[k.id]?.fill !== undefined).length
 
+  const positionSection = <>
         <div className='space-y-2  p-3 border-b border-gray-300'>
           <h1 className='text-black font-semibold text-sm'>Position</h1>
 
           <div className='flex justify-between '>
-            {ALIGN_BUTTONS.map((row, i) => (
+            {/* With text selected, left / centre / right live in Typography. */}
+            {ALIGN_BUTTONS.filter((_row, i) => i === 1 || !hasLegends).map((row, i) => (
               <ButtonGroup key={i} className='h-8'>
                 {row.map(({ mode, label, Icon }) => (
                   <Button
@@ -636,7 +665,9 @@ const RightBar = ({ design }: RightBarProps) => {
             </ButtonGroup>
           </div>
         </div>
+    </>
 
+  const layoutSection = <>
         {/* Layout: size of the legends */}
         <div className='space-y-2  p-3  border-b border-gray-300'>
           <h1 className='text-black font-semibold text-sm'>Layout</h1>
@@ -662,8 +693,9 @@ const RightBar = ({ design }: RightBarProps) => {
             </Button>
           </div>
         </div>
+    </>
 
-
+  const fillSection = <>
         {/* Fill  */}
         <div className='space-y-2  p-3  border-b border-gray-300'>
           <div className='flex justify-between'>
@@ -688,39 +720,61 @@ const RightBar = ({ design }: RightBarProps) => {
           {hasArtwork && paintIds.length === 0 && (
             <p className='text-xs text-muted-foreground'>A picture keeps its own colours; only the opacity applies.</p>
           )}
-
-          <Colorways design={design} />
-
-          {/* Key colors */}
-          <div className="space-y-1.5">
-            <h3 className="text-black font-semibold text-sm -mb-1 mt-2">Key Colors</h3>
-            {KEY_COLORS.map(({ key, label }) => (
-              <div key={key} className="grid grid-cols-2 items-center">
-                <p className="text-xs text-muted-foreground col-span-1">{label}</p>
-                <ColorPicker
-                  hex={stripHash(theme[key])}
-                  opacity={100}
-                  onChange={(h) => updateThemeColor(key, h)}
-                  className="col-span-1"
-                  hideOpacity
-                />
-              </div>
-            ))}
-            <div className="grid grid-cols-2 items-center" data-testid="selected-key-color">
-              <p className="text-xs text-muted-foreground col-span-1">Selected keys</p>
-              <ColorPicker
-                hex={stripHash(keyColor.value ?? '#ffffff')}
-                opacity={100}
-                mixed={keyColor.mixed}
-                onChange={(h) => editorStore.getState().setOverride(keyIds, { fill: addHash(h) })}
-                className={`col-span-1 ${!hasKeys ? 'pointer-events-none opacity-50' : ''}`}
-                hideOpacity
-              />
-            </div>
-          </div>
-
         </div>
+    </>
 
+  const keyFillSection = (
+    <div className='space-y-2  p-3 border-b border-gray-300' data-testid="key-fill">
+      <div className='flex items-start justify-between gap-2'>
+        <div>
+          <h1 className='text-black font-semibold text-sm'>Key Fill</h1>
+          <p className='text-xs text-muted-foreground'>The colour of the selected keycap{keys.length === 1 ? '' : 's'}</p>
+        </div>
+        <Button
+          variant="ghost" size="xs" disabled={keysWithOwnColour === 0}
+          title="Go back to the key's colour from Key Colors (nothing selected)"
+          onClick={() => editorStore.getState().setOverride(keyIds, { fill: undefined })}
+        >
+          Use theme colour
+        </Button>
+      </div>
+      <div data-testid="selected-key-color">
+        <ColorPicker
+          hex={stripHash(keyColor.value ?? '#ffffff')}
+          opacity={100}
+          mixed={keyColor.mixed}
+          onChange={(h) => editorStore.getState().setOverride(keyIds, { fill: addHash(h) })}
+          hideOpacity
+        />
+      </div>
+    </div>
+  )
+
+  const keyboardColorsSection = (
+    <div className='space-y-3  p-3 border-b border-gray-300'>
+      <Colorways design={design} legendsOnly={boardCoversCaps} />
+      <div className="space-y-1.5" data-testid="key-colors">
+        <h3 className="text-black font-semibold text-sm">Key Colors</h3>
+        {boardCoversCaps && (
+          <p className='text-xs text-muted-foreground'>Under the board picture; they still paint the template slots.</p>
+        )}
+        {KEY_COLORS.map(({ key, label }) => (
+          <div key={key} className="grid grid-cols-2 items-center">
+            <p className="text-xs text-muted-foreground col-span-1">{label}</p>
+            <ColorPicker
+              hex={stripHash(theme[key])}
+              opacity={100}
+              onChange={(h) => updateThemeColor(key, h)}
+              className="col-span-1"
+              hideOpacity
+            />
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+
+  const typographySection = <>
         {/* Typography  */}
         <div className='space-y-2  p-3 border-b border-gray-300'>
           <div>
@@ -842,21 +896,24 @@ const RightBar = ({ design }: RightBarProps) => {
             </ButtonGroup>
 
             {/* Right  */}
-            <ButtonGroup className='h-8'>
-              <Button variant="outline" size="sm" disabled title={NOT_AVAILABLE}>
-                <TextAlignStart />
-              </Button>
-              <Button variant="outline" size="sm" disabled title={NOT_AVAILABLE}>
-                <TextAlignCenter />
-              </Button>
-              <Button variant="outline" size="sm" disabled title={NOT_AVAILABLE}>
-                <TextAlignEnd />
-              </Button>
+            {/* Text alignment: the same lines as Position's Align (the key's insets and centre). */}
+            <ButtonGroup className='h-8' aria-label="Text alignment">
+              {TEXT_ALIGN_BUTTONS.map(({ mode, label, Icon }) => (
+                <Button
+                  key={mode} variant="outline" size="sm" aria-label={label} title={geometryHint ?? label}
+                  disabled={!canMeasure}
+                  onClick={() => applyPatches(alignGroups(metrics, mode))}
+                >
+                  <Icon />
+                </Button>
+              ))}
             </ButtonGroup>
           </div>
 
         </div>
+    </>
 
+  const pictureSection = <>
         {/* Picture: add one to the selected key, or replace and place the selected ones */}
         <div className='space-y-2  p-3 border-b border-gray-300'>
           <div>
@@ -873,13 +930,25 @@ const RightBar = ({ design }: RightBarProps) => {
               <p className='pt-1 text-center text-xs text-muted-foreground'>{onlyImage.width} × {onlyImage.height} px</p>
             </div>
           )}
-          <Button
-            variant="outline" size="sm" className='w-full' disabled={!canPickPicture}
-            title={canPickPicture ? 'PNG, JPEG or WebP. Large pictures are scaled down to print resolution.' : 'Select one key first'}
-            onClick={pickPicture}
-          >
-            <ImagePlus /> {onlyImage ? 'Replace picture' : 'Add picture'}
-          </Button>
+          <div className='flex gap-1.5'>
+            <Button
+              variant="outline" size="sm" className='flex-1' disabled={!canPickPicture}
+              title={canPickPicture ? 'PNG, JPEG or WebP. Large pictures are scaled down to print resolution.' : 'Select one key first'}
+              onClick={pickPicture}
+            >
+              <ImagePlus /> {onlyImage ? 'Replace picture' : 'Add picture'}
+            </Button>
+            {selectedImages.length > 0 && (
+              <Button
+                variant="outline" size="sm"
+                aria-label={selectedImages.length === 1 ? 'Delete picture' : 'Delete pictures'}
+                title={selectedImages.length === 1 ? 'Delete this picture (one undo step)' : `Delete these ${selectedImages.length} pictures (one undo step)`}
+                onClick={() => { if (design) removeLayers(editorStore, design, imageIds) }}
+              >
+                <Trash2 />
+              </Button>
+            )}
+          </div>
           <input
             ref={pictureRef}
             type="file"
@@ -906,22 +975,73 @@ const RightBar = ({ design }: RightBarProps) => {
             </Button>
           </ButtonGroup>
         </div>
+    </>
 
-        <BoardPictureSection design={design} />
-
+  const iconsSection = <>
         {/* Icons: replace the selected keys' icons with lucide icons */}
         <div className='space-y-2  p-3 border-b border-gray-300'>
           <h1 className='text-black font-semibold text-sm'>Icons</h1>
           <IconPicker icons={selectedIcons} overrides={overrides} />
         </div>
-
-        <div className='p-3'>
-          <Button className='w-full'>
-            Add to Cart
-          </Button>
-        </div>
-      </div>
     </>
+
+  const done = (
+    <Button variant="ghost" size="xs" onClick={() => editorStore.getState().clearSelection()} title="Deselect (Escape)">
+      Done
+    </Button>
+  )
+  const header = (title: string, detail: string, withDone: boolean) => (
+    <div className='flex items-start justify-between gap-2 border-b border-gray-300 bg-gray-50 px-3 py-2' data-testid="panel-header">
+      <div className='min-w-0'>
+        <h1 className='truncate text-sm font-semibold text-black'>{title}</h1>
+        <p className='text-xs text-muted-foreground'>{detail}</p>
+      </div>
+      {withDone && done}
+    </div>
+  )
+
+  type Section = [string, React.ReactNode]
+  const sections: Section[] = boardSelected
+    ? [
+      ['header', header('Board picture', 'Drag on any key to move it; the arrow keys nudge it and Delete removes it.', true)],
+      ['board', <BoardPictureSection key="board" design={design} />],
+    ]
+    : !hasKeys
+      ? [
+        ['header', header('Whole keyboard', 'These apply to every key. Click a keycap to edit it, or drag across empty canvas to select several.', false)],
+        ['colours', keyboardColorsSection],
+        ['board', <BoardPictureSection key="board" design={design} />],
+      ]
+      : [
+        ['header', keys.length === 1
+          ? header(selectionName ?? 'Selection', '1 keycap selected', true)
+          : header(`${keys.length} keycaps selected`, 'Each change applies to all of them.', true)],
+        // What was clicked comes first, so its controls need no scrolling.
+        ...(onlyIcons ? [['icons', iconsSection] as Section] : []),
+        ...(onlyImages ? [['picture', pictureSection] as Section] : []),
+        ...(keySelected ? [['key-fill', keyFillSection] as Section] : []),
+        ...(!onlyImages ? [['fill', fillSection] as Section] : []),
+        ...(onlyLegends ? [['typography', typographySection] as Section] : []),
+        ['position', positionSection],
+        ['layout', layoutSection],
+        ...(onlyImages ? [['fill', fillSection] as Section] : []),
+        ...(!onlyLegends && hasLegends ? [['typography', typographySection] as Section] : []),
+        ...(!onlyIcons && selectedIcons.length > 0 ? [['icons', iconsSection] as Section] : []),
+        ...(!onlyImages && (canPickPicture || selectedImages.length > 0) ? [['picture', pictureSection] as Section] : []),
+      ]
+
+  return (
+    <div className='bg-white w-64 border-l border-gray-300 h-dvh rounded-lg shadow-lg flex flex-col overflow-hidden'>
+      <div className='flex-1 min-h-0 overflow-y-auto' data-testid="panel-scroll">
+        {sections.map(([name, node]) => <React.Fragment key={name}>{node}</React.Fragment>)}
+      </div>
+      {/* Always in reach, whatever the panel shows. */}
+      <div className='shrink-0 border-t border-gray-300 bg-white p-3' data-testid="cart-bar">
+        <Button className='w-full'>
+          Add to Cart
+        </Button>
+      </div>
+    </div>
   )
 }
 

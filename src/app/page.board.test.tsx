@@ -32,14 +32,15 @@ async function setup() {
   const canvas = await screen.findByTestId('design-canvas')
   const list = document.querySelector('[data-layers-scroll]')
   if (!(list instanceof HTMLElement)) throw new Error('layer list not found')
-  const panel = within(screen.getByTestId('board-picture'))
+  // The panel re-renders its sections as the selection changes, so look the section up each time.
+  const panel = () => within(screen.getByTestId('board-picture'))
   const rows = () => Array.from(list.querySelectorAll('span.truncate')).map(el => el.textContent)
   const row = (name: string) => {
     const el = within(list).getByText(name).parentElement
     if (!el) throw new Error(`no layer row ${name}`)
     return el
   }
-  const field = (name: string) => panel.getByLabelText<HTMLInputElement>(name)
+  const field = (name: string) => panel().getByLabelText<HTMLInputElement>(name)
   const commit = (name: string, value: string) => {
     fireEvent.change(field(name), { target: { value } })
     fireEvent.blur(field(name))
@@ -52,8 +53,8 @@ const pngFile = (name: string) => new File([pngBytes(2, 2).slice().buffer], name
 describe('the board picture', () => {
   it('is added from the right panel, covers the board, is listed in Layers and reaches the templates', async () => {
     const { canvas, panel, rows, row, field, commit } = await setup()
-    expect(panel.getByText(/One picture across the whole board/)).toBeDefined()
-    expect(panel.queryByRole('button', { name: 'Remove board picture' })).toBeNull()
+    expect(panel().getByText(/One picture across the whole board/)).toBeDefined()
+    expect(panel().queryByRole('button', { name: 'Remove board picture' })).toBeNull()
     expect(rows()).not.toContain('Board picture · wrap.png')
 
     setPictureCodec(fixtureCodec({ width: 6000, height: 2000 }))
@@ -62,7 +63,7 @@ describe('the board picture', () => {
     const bounds = boardBounds(artwork)
     expect(state().boardPicture).toMatchObject({ name: 'wrap.png', width: 4096, opacity: 100 })
     expect(state().boardPicture?.box).toEqual(placeOnBoard({ width: 4096, height: 1365 }, bounds, 'fill'))
-    expect(panel.getByText('wrap.png · 4096 × 1365 px')).toBeDefined()
+    expect(panel().getByText('wrap.png · 4096 × 1365 px')).toBeDefined()
 
     // On every key of the design page.
     expect(canvas.querySelectorAll('[data-board-picture-for]')).toHaveLength(artwork.keys.length)
@@ -78,7 +79,7 @@ describe('the board picture', () => {
     fireEvent.click(eye)
     expect(state().hiddenIds).toContain(BOARD_PICTURE_LAYER_ID)
     expect(canvas.querySelectorAll('[data-board-picture-for]')).toHaveLength(0)
-    expect(panel.getByText('wrap.png · 4096 × 1365 px · hidden')).toBeDefined()
+    expect(panel().getByText('wrap.png · 4096 × 1365 px · hidden')).toBeDefined()
     fireEvent.click(eye)
     expect(canvas.querySelectorAll('[data-board-picture-for]')).toHaveLength(artwork.keys.length)
     expect(state().history.past).toHaveLength(1)
@@ -92,7 +93,7 @@ describe('the board picture', () => {
     expect(state().boardPicture?.box.h).toBeCloseTo(h / 2, 2)
     commit('Board picture opacity', '55')
     expect(state().boardPicture?.opacity).toBe(55)
-    fireEvent.click(panel.getByRole('button', { name: 'Fit board picture' }))
+    fireEvent.click(panel().getByRole('button', { name: 'Fit board picture' }))
     expect(state().boardPicture?.box).toEqual(placeOnBoard({ width: 4096, height: 1365 }, bounds, 'fit'))
     expect(Number(field('Board picture Y').value)).toBeCloseTo((state().boardPicture?.box.y ?? NaN) - bounds.y, 2)
 
@@ -103,7 +104,7 @@ describe('the board picture', () => {
     expect(sheet.querySelector(`[data-slot-id] [data-board-picture-for="${KEY_A}"]`)).not.toBeNull()
 
     // Removing it is an undo step too.
-    fireEvent.click(panel.getByRole('button', { name: 'Remove board picture' }))
+    fireEvent.click(panel().getByRole('button', { name: 'Remove board picture' }))
     expect(state().boardPicture).toBeNull()
     expect(sheet.querySelectorAll('[data-board-picture-for]')).toHaveLength(0)
     act(() => state().undo())

@@ -8,8 +8,9 @@ import { isOwnedByControl } from '@/lib/keyboard-shortcuts'
  *
  * - The scroll wheel (and a trackpad pinch, which arrives as a wheel event)
  *   zooms around the pointer, from "fit" (100 %) up to MAX_ZOOM.
- * - When zoomed in, dragging empty canvas pans; so does dragging with the
- *   middle button, or with Space held, anywhere (over keys too).
+ * - Dragging with the middle button, or with Space held, pans, anywhere
+ *   (over keys too). Dragging empty canvas with the left button draws a
+ *   selection box instead (use-marquee.ts).
  * - The view never loses the board: the board always covers the middle of
  *   the view.
  *
@@ -97,7 +98,7 @@ export interface CanvasZoom {
   /** True while panning, or while Space is held for it (for the cursor). */
   grabbing: boolean
   spaceHeld: boolean
-  /** For the viewport: decides, before the canvas sees it, whether a press pans. */
+  /** For the viewport: decides, before the canvas sees it, whether a press pans (middle button, or Space held). */
   onPointerDownCapture: (e: React.PointerEvent<HTMLElement>) => void
   /** True for the click that ends a pan, which must not change the selection. Resets itself. */
   consumeClick: () => boolean
@@ -181,19 +182,16 @@ export function useCanvasZoom(
 
   const onPointerDownCapture = useCallback((e: React.PointerEvent<HTMLElement>) => {
     if (!(e.target instanceof Element) || e.target.closest('input')) return
-    const onKey = e.target.closest('[data-key-id]') !== null
-    // The middle button and Space pan from anywhere; the left button pans from empty canvas only.
+    // The middle button and Space pan from anywhere; a left press is the canvas's (select, drag, box).
     const forced = e.button === 1 || (e.button === 0 && spaceRef.current)
-    if (!forced && !(e.button === 0 && !onKey)) return
-    if (forced) {
-      // The canvas must not also select or drag artwork.
-      e.stopPropagation()
-      e.preventDefault()
-    }
+    if (!forced) return
+    // The canvas must not also select or drag artwork.
+    e.stopPropagation()
+    e.preventDefault()
     const startX = e.clientX, startY = e.clientY, pointerId = e.pointerId
     const start = viewRef.current
-    let moving = forced
-    if (forced) setGrabbing(true)
+    let moving = true
+    setGrabbing(true)
 
     const move = (ev: PointerEvent) => {
       if (ev.pointerId !== pointerId) return

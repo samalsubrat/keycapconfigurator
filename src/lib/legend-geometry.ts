@@ -150,19 +150,43 @@ export function moveGroups(groups: GroupMetrics[], axis: 'x' | 'y', value: numbe
   return patches
 }
 
-/** Align each group inside its own key. */
+/** Where artwork aligns on a key, per axis: [start edge, centre, end edge]. */
+export interface AlignLines {
+  x: [number, number, number]
+  y: [number, number, number]
+}
+
+/**
+ * The lines the Align buttons (and snapping) place artwork on. Across the key:
+ * the left and right insets and the key's centre (the top face is centred
+ * across the key, so it is the same). Down the key: within the keycap's top
+ * face, where legends print, which sits nearer the key's top edge than its
+ * bottom: the top inset, the face's centre, and a bottom line as far inside
+ * the face as the top one. A key without a known face uses its outline.
+ */
+export function alignLines(key: Pick<DesignKey, 'box' | 'top'>): AlignLines {
+  const k = key.box
+  const top = k.y + ALIGN_INSET.y
+  const face = key.top?.box
+  const y: [number, number, number] = face
+    ? [top, face.y + face.h / 2, face.y + face.h - (top - face.y)]
+    : [top, k.y + k.h / 2, k.y + k.h - ALIGN_INSET.y]
+  return { x: [k.x + ALIGN_INSET.x, k.x + k.w / 2, k.x + k.w - ALIGN_INSET.x], y }
+}
+
+/** Align each group inside its own key (see alignLines). */
 export function alignGroups(groups: GroupMetrics[], mode: AlignMode): OverridePatches {
   const patches: OverridePatches = new Map()
   for (const m of groups) {
-    const key = m.group.key.box
+    const lines = alignLines(m.group.key)
     const b = m.box
     let ddx = 0, ddy = 0
-    if (mode === 'left') ddx = key.x + ALIGN_INSET.x - b.x
-    else if (mode === 'hcenter') ddx = key.x + key.w / 2 - (b.x + b.w / 2)
-    else if (mode === 'right') ddx = key.x + key.w - ALIGN_INSET.x - (b.x + b.w)
-    else if (mode === 'top') ddy = key.y + ALIGN_INSET.y - b.y
-    else if (mode === 'vcenter') ddy = key.y + key.h / 2 - (b.y + b.h / 2)
-    else ddy = key.y + key.h - ALIGN_INSET.y - (b.y + b.h)
+    if (mode === 'left') ddx = lines.x[0] - b.x
+    else if (mode === 'hcenter') ddx = lines.x[1] - (b.x + b.w / 2)
+    else if (mode === 'right') ddx = lines.x[2] - (b.x + b.w)
+    else if (mode === 'top') ddy = lines.y[0] - b.y
+    else if (mode === 'vcenter') ddy = lines.y[1] - (b.y + b.h / 2)
+    else ddy = lines.y[2] - (b.y + b.h)
     shift(patches, m, ddx, ddy)
   }
   return patches

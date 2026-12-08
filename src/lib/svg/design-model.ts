@@ -5,6 +5,7 @@ import {
   type Box, type Point,
 } from './geometry'
 import { descendants, findById, leaves, textContent, type SvgNode } from './tree'
+import type { KeyTop } from './key-tops'
 
 /** Class prefix for the design preview when it is rendered inline. */
 export const DESIGN_PREFIX = 'fp_'
@@ -153,6 +154,12 @@ export interface DesignKey {
    */
   parts: KeyPart[]
   name: string
+  /**
+   * The keycap's top face, where legends are printed (key-tops.ts), once the
+   * templates it is read from are loaded (attachKeyTops). Vertical alignment
+   * and snapping work within it.
+   */
+  top?: KeyTop
 }
 
 export interface DesignModel {

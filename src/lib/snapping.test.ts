@@ -26,8 +26,8 @@ describe('snapAxis', () => {
 })
 
 describe('snap lines', () => {
-  it('on a key are the Align insets and the centre', () => {
-    const lines = keySnapLines({ x: 100, y: 20, w: 50, h: 40 })
+  it('on a key without a known top face are the Align insets and the key centre', () => {
+    const lines = keySnapLines({ box: { x: 100, y: 20, w: 50, h: 40 } })
     expect(lines.x).toEqual([
       { at: 100 + ALIGN_INSET.x, point: 'start' }, { at: 125, point: 'centre' }, { at: 150 - ALIGN_INSET.x, point: 'end' },
     ])
@@ -43,9 +43,19 @@ describe('snap lines', () => {
   })
 })
 
+describe('snap lines on a key with a top face', () => {
+  it('run down the key within the face, as the Align buttons do', () => {
+    const box = { x: 0, y: 0, w: 50, h: 50 }
+    const top = { box: { x: 5, y: 2, w: 40, h: 40 }, r: 4 }
+    // Top inset 8 is 6 inside the face; the bottom line is 6 inside it too.
+    expect(keySnapLines({ box, top }).y.map(l => l.at)).toEqual([8, 22, 36])
+    expect(keySnapLines({ box, top }).x).toEqual(keySnapLines({ box }).x)
+  })
+})
+
 describe('snapMove', () => {
   const key = { x: 0, y: 0, w: 50, h: 50 }
-  const lines = keySnapLines(key)
+  const lines = keySnapLines({ box: key })
 
   it('snaps both axes and returns a guide across the key for each', () => {
     // A 10 × 10 box at (0, 0) moved to about the centre.

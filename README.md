@@ -25,7 +25,11 @@ pnpm dev          # http://localhost:3000
 
 - **Left panel:** undo/redo, the design name, **Save file** / **Open file** / **Copy share link**, **Language**, **Profile**, **Sub-legend** and **Keycap Units**, **Pages**, and **Layers** for the active page with the layer tools.
 - **Centre:** the canvas of the active page, with the **print preflight** badge in its top-left corner.
-- **Right panel:** Position, Layout, Character Fill, Key Colors, Typography, Picture and Icons for the selection. Controls are disabled when nothing is selected and show *Mixed* when the selected elements disagree. **Board picture** works on the whole board, whatever is selected.
+- **Right panel:** follows the selection, so what was clicked is at the top and nothing needs scrolling to (`RightBar.tsx`). A header names the selection and counts its keycaps; **Done** (or Escape) deselects. Controls show *Mixed* when the selected elements disagree. **Add to Cart** stays at the bottom, whatever the panel shows.
+  - *Nothing selected:* the whole keyboard: Colorways, Key Colors and Board picture.
+  - *Keys selected:* Key Fill (the caps' colour, with **Use theme colour** to go back), Character Fill, Position, Layout, then Typography, Icons and Picture where they apply. The whole-keyboard settings are hidden, since they would change every key.
+  - *A layer selected on its own:* its own section first: an icon opens with the icon picker, a picture with Picture, a legend with Character Fill and Typography.
+  - *The board picture selected* (from its layer): its controls only.
 
 Design page interactions:
 
@@ -33,9 +37,11 @@ Design page interactions:
 | --- | --- |
 | Click a key | Select it |
 | Shift- or Ctrl-click a key | Add it to or remove it from the selection |
-| Click empty canvas | Deselect |
+| Click empty canvas, on the board or anywhere around it | Deselect |
+| Drag across empty canvas | Select every key the box touches (Shift, Ctrl or Cmd adds them to the selection; Escape puts the earlier selection back) |
+| **Select** menu (top-left of the canvas) | Select a group at once: all keys, a colour group (alphas, modifiers, accents, navigation), a row, a size, or the keys of the same size or colour group as the selection. Each shows how many keycaps it selects; Shift-click adds |
 | Scroll wheel (or trackpad pinch) | Zoom in or out around the pointer, from fit (100 %) to 800 %. The **− 100 % +** control in the corner zooms by steps; clicking the percentage fits the board again |
-| Drag empty canvas, middle-button drag, or Space + drag | Pan while zoomed in (Space and the middle button pan over keys too, without moving artwork). The board always stays under the middle of the view |
+| Space + drag, or middle-button drag | Pan while zoomed in (over keys too, without moving artwork). The board always stays under the middle of the view |
 | Drag on a key | Move artwork: what is selected on that key (the key's whole artwork, or just the selected layers), or, on a key outside the selection, that key's artwork after selecting it. It snaps to the key's centre and Align insets, with a pink guide while it holds (see Snapping); Alt turns snapping off. Shift keeps the move on one axis; Escape cancels it. One drag is one undo step. While the board picture is selected, a drag on any key moves the board picture instead |
 | Double-click a legend | Edit its text (Enter or blur commits, Escape cancels) |
 | Double-click an icon or a picture | Select that one layer |
@@ -46,7 +52,7 @@ Design page interactions:
 | Ctrl+A | Select every key |
 | Escape | Deselect |
 
-**Snapping.** While artwork is dragged, the artwork of the key under the pointer snaps when it comes within 6 screen pixels of one of that key's lines: its left edge to the left Align inset, its centre to the key's centre, its right edge to the right inset, and the same vertically (`src/lib/snapping.ts`). It lands exactly where the Align buttons would put it. Other selected keys' artwork moves by the same amount. The board picture snaps its edges and centre to the board's. Snapping needs the legend's font, so it starts once the font has loaded.
+**Snapping.** While artwork is dragged, the artwork of the key under the pointer snaps when it comes within 6 screen pixels of one of that key's lines: its left edge to the left Align inset, its centre to the key's centre, its right edge to the right inset, and vertically the Align lines within the keycap's top face (`src/lib/snapping.ts`). It lands exactly where the Align buttons would put it. Other selected keys' artwork moves by the same amount. The board picture snaps its edges and centre to the board's. Snapping needs the legend's font, so it starts once the font has loaded.
 
 Shortcuts are ignored while a text field or a widget that uses arrow keys (slider, list, menu) has focus. Ctrl also means Cmd. They are defined in `src/lib/keyboard-shortcuts.ts`.
 
@@ -82,9 +88,9 @@ Resolution is real print resolution: the templates are A3 sheets at 72 units to 
 
 ### Colorways
 
-**Colorways**, above Key Colors in the right panel, apply a whole scheme in one undo step (`src/lib/colorways.ts`): the four Key Colors and the colour of every legend and icon. Eight schemes are built in (Arctic, Midnight, Retro, Sakura, Matcha, Carbon, Ocean, Sunset), and **Shuffle** makes a new one: light or dark caps in one hue with an accent from across the colour wheel.
+**Colorways**, above Key Colors in the right panel (with nothing selected), apply a whole scheme in one undo step (`src/lib/colorways.ts`): the four Key Colors and the colour of every legend and icon. Eight schemes are built in (Arctic, Midnight, Retro, Sakura, Matcha, Carbon, Ocean, Sunset), and **Shuffle** makes a new one: light or dark caps in one hue with an accent from across the colour wheel.
 
-Every legend colour a colorway gives reads on its cap at 4.5:1 or more (WCAG AA). Keys in a theme group take that group's legend colour; a key given its own cap colour keeps it, and its legends take whichever of the colorway's legend colours reads best on it, else black or white (one of which always reaches 4.5:1). Pictures keep their colours. A test checks every built-in scheme and 500 shuffles.
+Every legend colour a colorway gives reads on its cap at 4.5:1 or more (WCAG AA). Keys in a theme group take that group's legend colour; a key given its own cap colour keeps it, and its legends take whichever of the colorway's legend colours reads best on it, else black or white (one of which always reaches 4.5:1). Pictures keep their colours. A test checks every built-in scheme and 500 shuffles. While the board picture is shown it covers the caps, so the section is titled **Colorways: legend colours** and says that a colorway then changes only the legend and icon colours.
 
 ### Pictures
 
@@ -94,7 +100,7 @@ A picture is a layer of its key. **Add picture** (in the layer tools or the righ
 - A stored picture is at most 1,600 pixels on its longer side and 750 kB. Larger uploads are scaled down, in steps, until they fit. JPEGs stay JPEG; anything else is stored as PNG, or as JPEG when it has no transparency and would be too large as PNG.
 - The picture is cropped to its key's outline, on screen and in the export. **Fit** shows the whole picture inside the key (where it starts); **Fill** covers the key and lets the outline crop the rest.
 - Position, Layout (X/Y, W/H), angle, flips, the arrow keys and the opacity field work on a picture. It has no colour, so Character Fill's colour is not applied to it.
-- With a picture layer selected on its own, the button becomes **Replace picture**; the placement is kept.
+- With a picture layer selected on its own, the button becomes **Replace picture**; the placement is kept. The bin button beside it deletes the selected pictures (with a key selected, its pictures), as one undo step.
 
 Pictures are saved inside the design (file and autosave) as data. A browser keeps only a few megabytes per site, so a design with many pictures can outgrow the autosave; the app then says so, and **Save file** still holds everything. One design holds up to 40 MB of pictures on keys.
 
@@ -141,7 +147,7 @@ Template pages are read-only. Each slot is painted with the colour of the design
 Position and Layout act on *artwork groups*: the legends, icons and pictures of one key that are in the selection. Selecting a key selects all of its artwork as one group, so a two-legend key such as `!/1` or an icon key such as Caps Lock moves, aligns and resizes as a unit. Angle, flips and Character Fill apply to icons as well (a picture takes the angle, flips and opacity); Typography applies to legends only. Several selected keys are each handled within their own key.
 
 - **X / Y** is the top-left corner of the glyph outlines and icon shapes, measured from the key's top-left corner, ignoring rotation and flips.
-- **Align** buttons place each group inside its own key. Left and right use an inset of 13 units and top and bottom 8, the insets the design file's own legends most often use (measured with Inter SemiBold).
+- **Align** buttons place each group inside its own key. Left, centre and right are in Typography (as text alignment) while text is selected, and in Position otherwise (icons and pictures alone have no Typography); top, middle and bottom are always in Position. Each shows once. Left and right use an inset of 13 units and top 8, the insets the design file's own legends most often use (measured with Inter SemiBold). Down the key they work within the keycap's top face (see Keycap tops), where legends print: it sits nearer the key's top edge, so **vertical centre** is the face's centre, and **bottom** leaves as much room below the legend inside the face as top leaves above it. Measured on the whole key outline instead, the centre came out about 3 units low and the bottom on the face's edge. Snapping uses the same lines (`alignLines` in `src/lib/legend-geometry.ts`).
 - **W / H** is the size of the glyph outlines and icon shapes. With proportions locked (the default), changing W or H scales legends' font size and scales icons and pictures evenly; unlocked, it stretches them on that axis. The top-left corner stays put.
 - **Angle and flips** pivot on the centre of the key, so legends stay on their cap.
 
@@ -287,7 +293,7 @@ Slot labels ("R2", "R1-1.25", "ADD", …) are drawn as line work in the template
 - **Profile does not change the artwork.** The choice is saved with the design, but the artwork and the manufacturing templates exist for one profile only, so every profile is drawn and printed the same. Each further profile needs its own design and template SVGs (keycap sizes, top faces and slot layout differ by profile); with those in `public/`, the parsing, slot map and export work as they do now.
 - **Languages without a keyboard layout.** The Language and Sub-legend pickers offer the languages that have a keyboard layout (CLDR plus the four standard ones). Google Fonts publishes no list of the languages its fonts cover, only scripts, so a language without a layout has nothing to put on the keys; its script's fonts are still in the font picker.
 - **The Language setting changes the 47 character keys only.** Esc, Tab, Shift, Ctrl and the other named keys keep their English legends.
-- **Text alignment, underline, the "+" fill button and Add to Cart.** These are shown but disabled or inert.
+- **Underline, the "+" fill button and Add to Cart.** These are shown but disabled or inert.
 - **Resizing or rotating with the mouse, duplicating a layer, and locking a picture's position.** Size and angle are set in the right panel.
 - **Pictures in the preview cover the cap's shading.** They are drawn above the preview's shadow overlay, like legends, so a key filled with a picture looks flat on the design page.
 - **Sharing by link and pricing.** See `docs/recon/reference/GAP_ANALYSIS.md` for what each needs.

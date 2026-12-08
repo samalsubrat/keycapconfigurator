@@ -12,6 +12,7 @@ import { BoardPictureContext, BoardPictureDef } from './BoardPictureView'
 import { KeyCap, KeyContent, KeySelectionOutline, KeyTopOutline } from './KeyViews'
 import SvgNodeView from './SvgNodeView'
 import { useLayerDrag } from './use-layer-drag'
+import { useMarquee } from './use-marquee'
 import { MAX_ZOOM, MIN_ZOOM, useCanvasZoom, ZOOM_STEP, type CanvasView } from './use-canvas-zoom'
 import { SCREEN_STROKE_1, SCREEN_STROKE_2, SCREEN_STROKE_CSS, ZOOM_VARIABLE } from './screen-strokes'
 import { ZoomIn, ZoomOut } from 'lucide-react'
@@ -153,7 +154,7 @@ function SnapGuides({ guides }: { guides: SnapGuide[] }) {
 /**
  * The design page: the preview rendered from the parsed tree as per-key
  * components. Click selects a key, shift-click adds or removes one, a click
- * on empty canvas deselects, and a double-click edits a legend's text or
+ * on empty canvas (on the board or anywhere around it) deselects, and a double-click edits a legend's text or
  * selects the icon or picture under the pointer. Dragging on a key moves its
  * artwork (see use-layer-drag.ts). The scroll wheel zooms; when zoomed, dragging
  * empty canvas, the middle button or Space + drag pans (use-canvas-zoom.ts).
@@ -168,17 +169,24 @@ const DesignCanvas = ({ model, tops }: DesignCanvasProps) => {
   const contentRef = useRef<HTMLDivElement>(null)
   const zoom = useCanvasZoom(viewportRef, contentRef)
   const consumePan = zoom.consumeClick
+  const svgRef = useRef<SVGSVGElement>(null)
+  const marquee = useMarquee(model, svgRef)
+  const consumeMarquee = marquee.consumeClick
   const boardPictureId = useId()
 
-  const handleClick = useCallback((e: React.MouseEvent<SVGSVGElement>) => {
-    // The click that ends a drag or a pan belongs to it.
-    if (consumeClick() || consumePan()) return
+  // On the whole canvas area, not only the board: a click on the empty space
+  // around the keyboard deselects too.
+  const handleClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
+    // The click that ends a drag, a pan or a selection box belongs to it.
+    if (consumeClick() || consumePan() || consumeMarquee()) return
+    // The inline legend editor keeps its own clicks.
+    if (e.target instanceof Element && e.target.closest('input,textarea,button,select')) return
     const target = e.target instanceof Element ? e.target.closest('[data-key-id]') : null
     const keyId = target?.getAttribute('data-key-id')
     const { select, clearSelection } = editorStore.getState()
     if (!keyId) clearSelection()
     else select(keyId, e.shiftKey || e.ctrlKey || e.metaKey ? 'toggle' : 'replace')
-  }, [consumeClick, consumePan])
+  }, [consumeClick, consumePan, consumeMarquee])
 
   const handleDoubleClick = useCallback((e: React.MouseEvent<SVGSVGElement>) => {
     if (!(e.target instanceof Element)) return
@@ -210,7 +218,9 @@ const DesignCanvas = ({ model, tops }: DesignCanvasProps) => {
         className="flex-1 flex items-center justify-center overflow-hidden"
         data-testid="design-viewport"
         onPointerDownCapture={zoom.onPointerDownCapture}
-        style={{ cursor: zoom.grabbing ? 'grabbing' : zoom.spaceHeld || zoom.view.scale > 1 ? 'grab' : undefined }}
+        onPointerDown={marquee.onPointerDown}
+        onClick={handleClick}
+        style={{ cursor: zoom.grabbing ? 'grabbing' : zoom.spaceHeld ? 'grab' : undefined }}
       >
         <div
           ref={contentRef}
@@ -219,12 +229,12 @@ const DesignCanvas = ({ model, tops }: DesignCanvasProps) => {
           style={zoomStyle(zoom.view)}
         >
           <svg
+            ref={svgRef}
             xmlns="http://www.w3.org/2000/svg"
             viewBox={model.viewBox}
             className="block w-full h-auto select-none"
             data-testid="design-canvas"
             onPointerDown={onPointerDown}
-            onClick={handleClick}
             onDoubleClick={handleDoubleClick}
           >
             <defs>
@@ -263,6 +273,14 @@ const DesignCanvas = ({ model, tops }: DesignCanvasProps) => {
                 <KeySelectionOutline key={key.id} keyModel={key} />
               ))}
               <SelectedBoardPicture refId={boardPictureId} part="outline" />
+              {marquee.box && (
+                <rect
+                  data-marquee=""
+                  x={marquee.box.x} y={marquee.box.y} width={marquee.box.w} height={marquee.box.h}
+                  fill="#3b82f6" fillOpacity={0.08} stroke="#3b82f6" strokeWidth={1}
+                  className={SCREEN_STROKE_1} vectorEffect="non-scaling-stroke"
+                />
+              )}
             </g>
             <SnapGuides guides={guides} />
           </svg>

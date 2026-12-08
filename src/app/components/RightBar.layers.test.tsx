@@ -46,7 +46,7 @@ afterEach(() => setPictureCodec(null))
 
 describe('legend text', () => {
   it('shows the text of the selected legend and changes it as one undo step', () => {
-    expect(field('Legend text').disabled).toBe(true)
+    expect(screen.queryByLabelText('Legend text')).toBeNull()
     selectIds(KEY_A)
     expect(field('Legend text').value).toBe('A')
     commit('Legend text', 'Ä')
@@ -81,9 +81,10 @@ describe('legend text', () => {
 describe('pictures', () => {
   it('adds a picture to the one selected key, selects it and shows it', async () => {
     setPictureCodec(fixtureCodec({ width: 300, height: 150 }))
-    expect(button('Add picture').disabled).toBe(true)
+    // Only for one key: nothing selected, or two keys, shows no picture controls.
+    expect(screen.queryByRole('button', { name: 'Add picture' })).toBeNull()
     selectIds(KEY_A, KEY_ESC)
-    expect(button('Add picture').disabled).toBe(true)
+    expect(screen.queryByRole('button', { name: 'Add picture' })).toBeNull()
     selectIds(KEY_A)
     expect(button('Add picture').disabled).toBe(false)
 
@@ -138,7 +139,22 @@ describe('pictures', () => {
     fireEvent.click(button('Flip horizontal'))
     expect(state().overrides[id]).toMatchObject({ rotation: 45, flipX: true })
     // Typography does not apply to a picture.
-    expect(screen.getByLabelText<HTMLSelectElement>('Font size').disabled).toBe(true)
+    expect(screen.queryByLabelText('Font size')).toBeNull()
+  })
+
+  it('deletes the selected picture as one undo step, from the picture or from its key', () => {
+    const id = add(KEY_A, { kind: 'image', picture: fixturePicture(200, 100) })
+    expect(state().selection).toEqual([id])
+    // A picture selected on its own shows its picture controls first.
+    fireEvent.click(button('Delete picture'))
+    expect(state().layers).toEqual({})
+    expect(state().selection).toEqual([KEY_A])
+    act(() => state().undo())
+    expect(state().layers[KEY_A].added).toHaveLength(1)
+    // With the key selected, its pictures can be deleted too; its legend stays.
+    selectIds(KEY_A)
+    fireEvent.click(button('Delete picture'))
+    expect(state().layers).toEqual({})
   })
 
   it('fills the key with the picture, and fits it back', () => {

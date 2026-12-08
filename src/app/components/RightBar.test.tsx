@@ -1,8 +1,10 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
+import { BOARD_PICTURE_LAYER_ID } from '@/lib/board-picture'
 import { ALIGN_INSET } from '@/lib/legend-geometry'
 import { editorStore } from '@/store/editor-store'
 import { buildFixtureFont, FIXTURE } from '@/test/fixture-font'
+import { fixturePicture } from '@/test/fixture-picture'
 import { loadDesignModel } from '@/test/fixtures'
 import RightBar from './RightBar'
 
@@ -56,24 +58,110 @@ beforeEach(() => {
 })
 
 describe('RightBar with nothing selected', () => {
-  it('disables the selection-bound controls', () => {
-    for (const name of ['X position', 'Y position', 'Angle', 'Width', 'Height']) {
-      expect(field(name).disabled, name).toBe(true)
-      expect(field(name).value, name).toBe('')
-    }
-    for (const name of ['Font weight', 'Font size']) expect(select(name).disabled, name).toBe(true)
-    expect(field('Font family').disabled).toBe(true)
-    for (const name of ['Bold', 'Italic', 'Rotate 90°', 'Flip horizontal', 'Flip vertical', 'Align left', 'Align vertical centres']) {
-      expect(button(name).disabled, name).toBe(true)
-    }
-    expect(screen.getByTestId('character-fill').firstElementChild?.className).toContain('pointer-events-none')
-    expect(screen.getByTestId('selected-key-color').lastElementChild?.className).toContain('pointer-events-none')
+  it('shows the whole-keyboard settings, and no selection controls', () => {
+    expect(within(screen.getByTestId('panel-header')).getByText('Whole keyboard')).toBeDefined()
+    expect(screen.getByTestId('colorways')).toBeDefined()
+    expect(screen.getByTestId('key-colors')).toBeDefined()
+    expect(screen.getByTestId('board-picture')).toBeDefined()
+    for (const name of ['X position', 'Width', 'Angle', 'Font family', 'Legend text']) expect(screen.queryByLabelText(name), name).toBeNull()
+    expect(screen.queryByTestId('character-fill')).toBeNull()
+    expect(screen.queryByTestId('key-fill')).toBeNull()
+    expect(within(screen.getByTestId('cart-bar')).getByRole('button', { name: 'Add to Cart' })).toBeDefined()
   })
 
   it('keeps the theme key colours editable', () => {
-    const accent = screen.getAllByLabelText<HTMLInputElement>('Hex colour')[1]
+    const accent = within(screen.getByTestId('key-colors')).getAllByLabelText<HTMLInputElement>('Hex colour')[0]
     fireEvent.change(accent, { target: { value: '112233' } })
     expect(state().theme.accentColor).toBe('#112233')
+  })
+})
+
+describe('the panel follows the selection', () => {
+  /** Section test ids and headings in the order the panel shows them. */
+  const order = () => Array.from(screen.getByTestId('panel-scroll').querySelectorAll('[data-testid="key-fill"],[data-testid="character-fill"],[data-testid="picture-preview"],[role="group"][aria-label="Icons"],h1'))
+    .map(el => el.getAttribute('data-testid') ?? el.getAttribute('aria-label') ?? el.textContent)
+
+  it('shows a key\'s own controls, Key Fill first, and hides the whole-keyboard ones', () => {
+    selectIds(KEY_A)
+    expect(screen.queryByTestId('colorways')).toBeNull()
+    expect(screen.queryByTestId('key-colors')).toBeNull()
+    expect(screen.queryByTestId('board-picture')).toBeNull()
+    expect(within(screen.getByTestId('panel-header')).getByText('1 keycap selected')).toBeDefined()
+    const sections = order()
+    expect(sections.indexOf('Key Fill')).toBeLessThan(sections.indexOf('Character Fill'))
+    expect(sections.indexOf('Character Fill')).toBeLessThan(sections.indexOf('Position'))
+    expect(sections).toContain('Typography')
+    // A key without icons shows no icon picker.
+    expect(screen.queryByRole('group', { name: 'Icons' })).toBeNull()
+  })
+
+  it('puts the icon picker first when an icon is selected on its own', () => {
+    selectIds(`${KEY_CAPS}-icon1`)
+    const sections = order()
+    expect(sections.indexOf('Icons')).toBeLessThan(sections.indexOf('Position'))
+    expect(sections).not.toContain('Typography')
+    expect(sections).not.toContain('Key Fill')
+  })
+
+  it('counts the selected keycaps, and Done deselects', () => {
+    selectIds(KEY_A, KEY_ESC, KEY_CAPS)
+    expect(within(screen.getByTestId('panel-header')).getByText('3 keycaps selected')).toBeDefined()
+    fireEvent.click(button('Done'))
+    expect(state().selection).toEqual([])
+    expect(within(screen.getByTestId('panel-header')).getByText('Whole keyboard')).toBeDefined()
+  })
+})
+
+describe('Colorways under a board picture', () => {
+  it('say they change only legend colours while the board picture covers the caps', () => {
+    expect(screen.queryByTestId('colorways-note')).toBeNull()
+    act(() => state().applyPatch(draft => {
+      draft.boardPicture = { ...fixturePicture(40, 20), box: { x: 0, y: 0, w: 1200, h: 400 }, opacity: 100 }
+    }))
+    expect(screen.getByTestId('colorways-note').textContent).toContain('changes the legend and icon colours only')
+    expect(within(screen.getByTestId('colorways')).getByText('Colorways: legend colours')).toBeDefined()
+    // Hidden, the board picture covers nothing.
+    act(() => state().setHiddenIds([BOARD_PICTURE_LAYER_ID]))
+    expect(screen.queryByTestId('colorways-note')).toBeNull()
+  })
+})
+
+describe('text alignment', () => {
+  const alignLeftButtons = () => screen.getAllByRole('button', { name: 'Align left' })
+
+  it('lives in Typography while text is selected, and works there', () => {
+    selectIds(KEY_A)
+    // One set of left / centre / right: in Typography, not also in Position.
+    expect(alignLeftButtons()).toHaveLength(1)
+    const textAlign = within(screen.getByRole('group', { name: 'Text alignment' }))
+    fireEvent.click(textAlign.getByRole('button', { name: 'Align left' }))
+    expect(Number(field('X position').value)).toBeCloseTo(ALIGN_INSET.x, 2)
+    fireEvent.click(textAlign.getByRole('button', { name: 'Align right' }))
+    expect(Number(field('X position').value) + Number(field('Width').value)).toBeCloseTo(key(KEY_A).box.w - ALIGN_INSET.x, 1)
+    // Top / middle / bottom stay in Position.
+    expect(button('Align top')).toBeDefined()
+  })
+
+  it('stays in Position for icons and pictures, which have no Typography section', () => {
+    selectIds(KEY_CAPS)
+    expect(screen.queryByRole('group', { name: 'Text alignment' })).toBeNull()
+    expect(alignLeftButtons()).toHaveLength(1)
+    expect(button('Align left').disabled).toBe(false)
+  })
+})
+
+describe('Key Fill', () => {
+  it('colours the selected keys, and goes back to the theme colour', () => {
+    selectIds(KEY_A, KEY_ESC)
+    const fillButton = within(screen.getByTestId('key-fill')).getByRole<HTMLButtonElement>('button', { name: 'Use theme colour' })
+    expect(fillButton.disabled).toBe(true)
+    fireEvent.change(within(screen.getByTestId('selected-key-color')).getByLabelText('Hex colour'), { target: { value: '336699' } })
+    expect(state().overrides[KEY_A]).toEqual({ fill: '#336699' })
+    expect(state().overrides[KEY_ESC]).toEqual({ fill: '#336699' })
+    expect(fillButton.disabled).toBe(false)
+    fireEvent.click(fillButton)
+    expect(state().overrides[KEY_A]?.fill).toBeUndefined()
+    expect(state().overrides[KEY_ESC]?.fill).toBeUndefined()
   })
 })
 
@@ -136,9 +224,13 @@ describe('Position', () => {
     expect(field('X position').value).toBe(shown)
   })
 
-  it('aligns the legend inside its key', () => {
+  it('aligns the legend inside its key: across the key, and down its top face', () => {
     selectIds(KEY_A)
     const k = key(KEY_A).box
+    const face = key(KEY_A).top?.box
+    if (!face) throw new Error('no top face')
+    // Down the key, alignment works within the top face (where legends print), which sits nearer the top edge.
+    const faceTop = face.y - k.y
     fireEvent.click(button('Align left'))
     expect(Number(field('X position').value)).toBeCloseTo(ALIGN_INSET.x, 2)
     fireEvent.click(button('Align right'))
@@ -148,9 +240,10 @@ describe('Position', () => {
     fireEvent.click(button('Align top'))
     expect(Number(field('Y position').value)).toBeCloseTo(ALIGN_INSET.y, 2)
     fireEvent.click(button('Align bottom'))
-    expect(Number(field('Y position').value) + Number(field('Height').value)).toBeCloseTo(k.h - ALIGN_INSET.y, 1)
+    // As far inside the face at the bottom as at the top.
+    expect(Number(field('Y position').value) + Number(field('Height').value)).toBeCloseTo(faceTop + face.h - (ALIGN_INSET.y - faceTop), 1)
     fireEvent.click(button('Align vertical centres'))
-    expect(Number(field('Y position').value) + Number(field('Height').value) / 2).toBeCloseTo(k.h / 2, 1)
+    expect(Number(field('Y position').value) + Number(field('Height').value) / 2).toBeCloseTo(faceTop + face.h / 2, 1)
   })
 
   it('aligns every selected key within its own key', () => {
@@ -268,11 +361,11 @@ describe('Typography', () => {
   })
 
   it('adds an uploaded font to the family list', async () => {
+    selectIds(KEY_A)
     const file = new File([buildFixtureFont('My Upload', 700, 'italic')], 'MyUpload-BoldItalic.ttf', { type: 'font/ttf' })
     fireEvent.change(screen.getByTestId('font-upload'), { target: { files: [file] } })
     await waitFor(() => expect(screen.getByTestId('upload-message').textContent).toBe('Added: My Upload Bold Italic'))
 
-    selectIds(KEY_A)
     fireEvent.change(field('Font family'), { target: { value: 'My Up' } })
     fireEvent.click(screen.getByRole('option', { name: 'My Upload' }))
     expect(state().overrides['svg-text-31']).toEqual({ fontFamily: 'My Upload', fontWeight: 700, fontStyle: 'italic' })
@@ -280,6 +373,7 @@ describe('Typography', () => {
   })
 
   it('reports a file that is not a font', async () => {
+    selectIds(KEY_A)
     const file = new File(['not a font'], 'notes.txt')
     fireEvent.change(screen.getByTestId('font-upload'), { target: { files: [file] } })
     await waitFor(() => expect(screen.getByTestId('upload-message').textContent).toContain('notes.txt: not a TTF, OTF or WOFF font'))
@@ -343,7 +437,7 @@ describe('icons', () => {
     return icon
   }
 
-  it('enables position, layout, angle and colour for an icon key, but not typography', () => {
+  it('enables position, layout, angle and colour for an icon key, and shows no typography', () => {
     selectIds(KEY_CAPS)
     const icon = capsIcon()
     expect(Number(field('X position').value)).toBeCloseTo(icon.box.x - key(KEY_CAPS).box.x, 2)
@@ -353,9 +447,9 @@ describe('icons', () => {
     expect(field('Angle').disabled).toBe(false)
     expect(button('Align left').disabled).toBe(false)
     expect(screen.getByTestId('character-fill').firstElementChild?.className).not.toContain('pointer-events-none')
-    expect(field('Font family').disabled).toBe(true)
-    expect(select('Font size').disabled).toBe(true)
-    expect(button('Bold').disabled).toBe(true)
+    expect(screen.queryByLabelText('Font family')).toBeNull()
+    expect(screen.queryByLabelText('Font size')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Bold' })).toBeNull()
   })
 
   it('moves and aligns the icon', () => {
@@ -417,11 +511,10 @@ describe('icon picker', () => {
   }
   const iconTile = (name: string) => within(screen.getByRole('group', { name: 'Icons' })).getByRole<HTMLButtonElement>('button', { name })
 
-  it('is disabled until a key with an icon is selected', () => {
-    expect(iconTile('arrow-left').disabled).toBe(true)
+  it('is shown only for a selection with icons', () => {
+    expect(screen.queryByRole('group', { name: 'Icons' })).toBeNull()
     selectIds(KEY_A)
-    expect(iconTile('arrow-left').disabled).toBe(true)
-    expect(screen.getByText(/Select a key with an icon/)).toBeDefined()
+    expect(screen.queryByRole('group', { name: 'Icons' })).toBeNull()
     selectIds(KEY_CAPS)
     expect(iconTile('arrow-left').disabled).toBe(false)
     expect(screen.getByTestId('current-icon').textContent).toBe('Original artwork')

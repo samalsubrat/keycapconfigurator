@@ -1,7 +1,9 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { slotMap } from '@/lib/slot-map'
 import { buildDesignModel, type DesignModel } from './design-model'
+import { attachKeyTops, keyTops } from './key-tops'
 import { buildTemplateModel, SHEETS, type SheetId, type TemplateModel } from './template-model'
 import { parseSvg } from './tree'
 
@@ -28,12 +30,15 @@ export function loadSvgModels(): Promise<SvgModels> {
       fetchText(SHEETS['R1-R2'].file),
       fetchText(SHEETS['R3-R4'].file),
     ])
+    const templates = {
+      'R1-R2': buildTemplateModel(parseSvg(r12Text), 'R1-R2'),
+      'R3-R4': buildTemplateModel(parseSvg(r34Text), 'R3-R4'),
+    }
+    const artwork = buildDesignModel(parseSvg(designText))
     return {
-      design: buildDesignModel(parseSvg(designText)),
-      templates: {
-        'R1-R2': buildTemplateModel(parseSvg(r12Text), 'R1-R2'),
-        'R3-R4': buildTemplateModel(parseSvg(r34Text), 'R3-R4'),
-      },
+      // Each key carries its top face, which vertical alignment and snapping use.
+      design: attachKeyTops(artwork, keyTops(artwork, templates, slotMap)),
+      templates,
       templateSources: { 'R1-R2': r12Text, 'R3-R4': r34Text },
     }
   })()

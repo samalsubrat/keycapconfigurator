@@ -1,4 +1,5 @@
-import { ALIGN_INSET } from '@/lib/legend-geometry'
+import { alignLines } from '@/lib/legend-geometry'
+import type { DesignKey } from '@/lib/svg/design-model'
 import type { Box } from '@/lib/svg/geometry'
 
 /**
@@ -47,19 +48,14 @@ export function snapAxis(start: number, size: number, delta: number, lines: read
   return best ? { delta: best.delta, line: best.line } : { delta, line: null }
 }
 
-/** The lines artwork on a key snaps to: the Align insets and the centre, on both axes. */
-export function keySnapLines(key: Box): { x: SnapLine[]; y: SnapLine[] } {
+const POINTS = ['start', 'centre', 'end'] as const
+
+/** The lines artwork on a key snaps to: the Align buttons' lines on both axes (alignLines; down the key, within its top face). */
+export function keySnapLines(key: Pick<DesignKey, 'box' | 'top'>): { x: SnapLine[]; y: SnapLine[] } {
+  const lines = alignLines(key)
   return {
-    x: [
-      { at: key.x + ALIGN_INSET.x, point: 'start' },
-      { at: key.x + key.w / 2, point: 'centre' },
-      { at: key.x + key.w - ALIGN_INSET.x, point: 'end' },
-    ],
-    y: [
-      { at: key.y + ALIGN_INSET.y, point: 'start' },
-      { at: key.y + key.h / 2, point: 'centre' },
-      { at: key.y + key.h - ALIGN_INSET.y, point: 'end' },
-    ],
+    x: lines.x.map((at, i) => ({ at, point: POINTS[i] })),
+    y: lines.y.map((at, i) => ({ at, point: POINTS[i] })),
   }
 }
 

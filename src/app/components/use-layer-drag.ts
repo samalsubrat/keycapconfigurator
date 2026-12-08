@@ -132,7 +132,7 @@ export function useLayerDrag(model: DesignModel): LayerDrag {
       const onKey = (item: { keyId: string | null }) => item.keyId === current.keyId
       const lead = key ? groupArtwork(current.model, resolved.legends.filter(onKey), resolved.icons.filter(onKey), resolved.images.filter(onKey)) : []
       const measured = measureGroups(lead, overrides, theme, getLoadedFont)
-      const snap = key && measured.ok ? { box: measured.groups[0].box, lines: keySnapLines(key.box), span: key.box } : null
+      const snap = key && measured.ok ? { box: measured.groups[0].box, lines: keySnapLines(key), span: key.box } : null
       return { kind: 'artwork', ids, start, snap, step }
     }
 

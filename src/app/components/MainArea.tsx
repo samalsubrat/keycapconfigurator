@@ -9,6 +9,7 @@ import { useEditorStore } from '@/store/editor-store'
 import DesignCanvas from './DesignCanvas'
 import ExportButton from './ExportButton'
 import Preflight from './Preflight'
+import SelectMenu from './SelectMenu'
 import TemplateCanvas from './TemplateCanvas'
 
 interface MainAreaProps {
@@ -29,8 +30,10 @@ const MainArea = ({ models, design, tops, error }: MainAreaProps) => {
             {error && <div className="p-4 text-sm text-destructive">Error: {error}</div>}
             {!error && !models && <span className="p-4 text-sm text-muted-foreground">Loading SVG...</span>}
             {models && design && (
-                <div className="absolute left-3 top-3 z-20">
+                <div className="absolute left-3 top-3 z-20 flex items-start gap-2">
                     <Preflight design={design} tops={tops} />
+                    {/* Group selection works on the design page, where keys are picked. */}
+                    {!sheet && <SelectMenu design={design} />}
                 </div>
             )}
             {models && design && !sheet && <DesignCanvas model={design} tops={tops ?? undefined} />}
