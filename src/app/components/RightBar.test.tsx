@@ -58,15 +58,33 @@ beforeEach(() => {
 })
 
 describe('RightBar with nothing selected', () => {
-  it('shows the whole-keyboard settings, and no selection controls', () => {
+  it('shows the whole-keyboard settings: colours, typography and position for every legend', () => {
     expect(within(screen.getByTestId('panel-header')).getByText('Whole keyboard')).toBeDefined()
     expect(screen.getByTestId('colorways')).toBeDefined()
     expect(screen.getByTestId('key-colors')).toBeDefined()
     expect(screen.getByTestId('board-picture')).toBeDefined()
-    for (const name of ['X position', 'Width', 'Angle', 'Font family', 'Legend text']) expect(screen.queryByLabelText(name), name).toBeNull()
+    for (const name of ['X position', 'Angle', 'Font family', 'Font size', 'Font weight']) expect(screen.getByLabelText(name), name).toBeDefined()
+    expect(screen.getByText('Editing every legend on the keyboard')).toBeDefined()
+    // No text field: retyping every legend at once would wipe them.
+    expect(screen.queryByLabelText('Legend text')).toBeNull()
     expect(screen.queryByTestId('character-fill')).toBeNull()
     expect(screen.queryByTestId('key-fill')).toBeNull()
     expect(within(screen.getByTestId('cart-bar')).getByRole('button', { name: 'Add to Cart' })).toBeDefined()
+  })
+
+  it('changes the font and position of every legend without selecting anything, as undo steps', () => {
+    fireEvent.change(select('Font size'), { target: { value: '12' } })
+    const legendIds = design.legends.filter(l => l.keyId !== null).map(l => l.id)
+    for (const id of legendIds) expect(state().overrides[id]?.fontSize, id).toBe(12)
+    expect(state().history.past).toHaveLength(1)
+    fireEvent.click(button('Italic'))
+    expect(legendIds.every(id => state().overrides[id]?.fontStyle === 'italic')).toBe(true)
+    fireEvent.click(button('Align left'))
+    // Each key's artwork is aligned within its own key.
+    expect(Number(field('X position').value)).toBeCloseTo(ALIGN_INSET.x, 2)
+    expect(state().selection).toEqual([])
+    // Quick edits to the same legends merge into one step (500 ms); the alignment is a step of its own.
+    expect(state().history.past.length).toBeGreaterThanOrEqual(2)
   })
 
   it('keeps the theme key colours editable', () => {
@@ -126,27 +144,29 @@ describe('Colorways under a board picture', () => {
   })
 })
 
-describe('text alignment', () => {
-  const alignLeftButtons = () => screen.getAllByRole('button', { name: 'Align left' })
+describe('alignment controls', () => {
+  const ALIGN = ['Align left', 'Align horizontal centres', 'Align right', 'Align top', 'Align vertical centres', 'Align bottom']
 
-  it('lives in Typography while text is selected, and works there', () => {
+  it('are the same six buttons, once each, in Position, whatever is selected', () => {
+    const check = (what: string) => {
+      for (const name of ALIGN) expect(screen.getAllByRole('button', { name }), `${name} with ${what}`).toHaveLength(1)
+      expect(screen.queryByRole('group', { name: 'Text alignment' })).toBeNull()
+    }
+    check('nothing selected')
     selectIds(KEY_A)
-    // One set of left / centre / right: in Typography, not also in Position.
-    expect(alignLeftButtons()).toHaveLength(1)
-    const textAlign = within(screen.getByRole('group', { name: 'Text alignment' }))
-    fireEvent.click(textAlign.getByRole('button', { name: 'Align left' }))
-    expect(Number(field('X position').value)).toBeCloseTo(ALIGN_INSET.x, 2)
-    fireEvent.click(textAlign.getByRole('button', { name: 'Align right' }))
-    expect(Number(field('X position').value) + Number(field('Width').value)).toBeCloseTo(key(KEY_A).box.w - ALIGN_INSET.x, 1)
-    // Top / middle / bottom stay in Position.
-    expect(button('Align top')).toBeDefined()
+    check('a key with a legend')
+    selectIds(KEY_CAPS)
+    check('an icon key')
+    selectIds(KEY_A, KEY_CAPS)
+    check('both')
   })
 
-  it('stays in Position for icons and pictures, which have no Typography section', () => {
-    selectIds(KEY_CAPS)
-    expect(screen.queryByRole('group', { name: 'Text alignment' })).toBeNull()
-    expect(alignLeftButtons()).toHaveLength(1)
-    expect(button('Align left').disabled).toBe(false)
+  it('align text within its key', () => {
+    selectIds(KEY_A)
+    fireEvent.click(button('Align left'))
+    expect(Number(field('X position').value)).toBeCloseTo(ALIGN_INSET.x, 2)
+    fireEvent.click(button('Align right'))
+    expect(Number(field('X position').value) + Number(field('Width').value)).toBeCloseTo(key(KEY_A).box.w - ALIGN_INSET.x, 1)
   })
 })
 

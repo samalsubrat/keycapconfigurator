@@ -4,7 +4,7 @@ import React, { useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { ButtonGroup } from "@/components/ui/button-group"
 import { InputGroup, InputGroupInput, InputGroupAddon } from '@/components/ui/input-group'
-import { AlignCenterHorizontal, AlignCenterVertical, AlignEndVertical, AlignStartVertical, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, Bold, Dices, FlipHorizontal2, FlipVertical2, ImagePlus, Italic, Maximize, Minimize, Plus, RotateCwSquare, TextAlignCenter, TextAlignEnd, TextAlignStart, Trash2, Underline, Upload, VectorSquare } from 'lucide-react'
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndVertical, AlignStartVertical, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, Bold, Dices, FlipHorizontal2, FlipVertical2, ImagePlus, Italic, Maximize, Minimize, Plus, RotateCwSquare, Trash2, Underline, Upload, VectorSquare } from 'lucide-react'
 import ColorPicker from './ColorPicker'
 import IconPicker from './IconPicker'
 import {
@@ -67,9 +67,9 @@ const KEY_COLORS: { key: ThemeColorKey; label: string }[] = [
 ]
 
 /**
- * Align buttons: across the key (left, centre, right) and down it (top,
- * middle, bottom). While text is selected the across-the-key ones are the
- * Typography section's text alignment instead, so each shows only once.
+ * Align buttons, in Position for every selection (text, icons and pictures
+ * alike): across the key (left, centre, right) and down it (top, middle,
+ * bottom). There is no second set in Typography.
  */
 const ALIGN_BUTTONS: { mode: AlignMode; label: string; Icon: React.ComponentType }[][] = [
   [
@@ -82,13 +82,6 @@ const ALIGN_BUTTONS: { mode: AlignMode; label: string; Icon: React.ComponentType
     { mode: 'vcenter', label: 'Align vertical centres', Icon: AlignCenterHorizontal },
     { mode: 'bottom', label: 'Align bottom', Icon: AlignVerticalJustifyEnd },
   ],
-]
-
-/** Text alignment in Typography: the across-the-key Align buttons, as text-align icons. */
-const TEXT_ALIGN_BUTTONS: { mode: AlignMode; label: string; Icon: React.ComponentType }[] = [
-  { mode: 'left', label: 'Align left', Icon: TextAlignStart },
-  { mode: 'hcenter', label: 'Align horizontal centres', Icon: TextAlignCenter },
-  { mode: 'right', label: 'Align right', Icon: TextAlignEnd },
 ]
 
 // ── Number field: shows a shared value, "Mixed", or nothing ──
@@ -390,9 +383,16 @@ const RightBar = ({ design }: RightBarProps) => {
   // ── What the selection stands for ──
   // Selected ids are key ids and layer ids. Legend controls edit the selected
   // legends plus every legend of a selected key; key controls edit the keys.
+  // With nothing selected the panel is the whole keyboard's, and its
+  // Typography and Position act on every key, as if all were selected.
+  const wholeKeyboard = selection.length === 0
+  const target = useMemo(
+    () => (wholeKeyboard && design ? design.keys.map(k => k.id) : selection),
+    [wholeKeyboard, design, selection],
+  )
   const { keys, legends, icons: selectedIcons, images: selectedImages } = useMemo(
-    () => (design ? resolveSelection(design, selection) : NOTHING_SELECTED),
-    [design, selection],
+    () => (design ? resolveSelection(design, target) : NOTHING_SELECTED),
+    [design, target],
   )
   const keyIds = keys.map(k => k.id)
   const legendIds = legends.map(l => l.id)
@@ -448,7 +448,9 @@ const RightBar = ({ design }: RightBarProps) => {
   const fontSize = of('fontSize'), fontStyle = of('fontStyle')
   const keyColor = summarize(keys.map(k => keyFill(k, overrides, theme)))
 
-  const selectionName = selection.length === 0 || !hasKeys
+  const selectionName = wholeKeyboard
+    ? 'every legend on the keyboard'
+    : !hasKeys
     ? null
     : selection.length === 1
       ? design?.legendById.get(selection[0])?.text ?? keys[0].name
@@ -604,8 +606,7 @@ const RightBar = ({ design }: RightBarProps) => {
           <h1 className='text-black font-semibold text-sm'>Position</h1>
 
           <div className='flex justify-between '>
-            {/* With text selected, left / centre / right live in Typography. */}
-            {ALIGN_BUTTONS.filter((_row, i) => i === 1 || !hasLegends).map((row, i) => (
+            {ALIGN_BUTTONS.map((row, i) => (
               <ButtonGroup key={i} className='h-8'>
                 {row.map(({ mode, label, Icon }) => (
                   <Button
@@ -783,7 +784,8 @@ const RightBar = ({ design }: RightBarProps) => {
           </div>
 
           {/* the text itself */}
-          <TextField value={legendText.value} mixed={legendText.mixed} disabled={!hasLegends} onCommit={changeText} />
+          {/* Retyping every legend at once would wipe them: no text field for the whole keyboard. */}
+          {!wholeKeyboard && <TextField value={legendText.value} mixed={legendText.mixed} disabled={!hasLegends} onCommit={changeText} />}
 
           {/* font family  */}
           <div className='space-y-1'>
@@ -871,8 +873,7 @@ const RightBar = ({ design }: RightBarProps) => {
             </select>
           </div>
 
-          <div className='flex justify-between '>
-            {/* Left  */}
+          <div className='flex'>
             <ButtonGroup className='h-8'>
               <Button
                 variant="outline" size="sm" aria-label="Bold" aria-pressed={fontWeight.value === 700}
@@ -895,19 +896,6 @@ const RightBar = ({ design }: RightBarProps) => {
               </Button>
             </ButtonGroup>
 
-            {/* Right  */}
-            {/* Text alignment: the same lines as Position's Align (the key's insets and centre). */}
-            <ButtonGroup className='h-8' aria-label="Text alignment">
-              {TEXT_ALIGN_BUTTONS.map(({ mode, label, Icon }) => (
-                <Button
-                  key={mode} variant="outline" size="sm" aria-label={label} title={geometryHint ?? label}
-                  disabled={!canMeasure}
-                  onClick={() => applyPatches(alignGroups(metrics, mode))}
-                >
-                  <Icon />
-                </Button>
-              ))}
-            </ButtonGroup>
           </div>
 
         </div>
@@ -1006,10 +994,12 @@ const RightBar = ({ design }: RightBarProps) => {
       ['header', header('Board picture', 'Drag on any key to move it; the arrow keys nudge it and Delete removes it.', true)],
       ['board', <BoardPictureSection key="board" design={design} />],
     ]
-    : !hasKeys
+    : wholeKeyboard
       ? [
-        ['header', header('Whole keyboard', 'These apply to every key. Click a keycap to edit it, or drag across empty canvas to select several.', false)],
+        ['header', header('Whole keyboard', 'These apply to every key: colours, every legend\'s font and position, the board picture. Click a keycap to edit just that one, or drag across empty canvas to select several.', false)],
         ['colours', keyboardColorsSection],
+        ['typography', typographySection],
+        ['position', positionSection],
         ['board', <BoardPictureSection key="board" design={design} />],
       ]
       : [

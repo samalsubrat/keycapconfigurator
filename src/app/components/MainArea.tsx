@@ -10,6 +10,7 @@ import DesignCanvas from './DesignCanvas'
 import ExportButton from './ExportButton'
 import Preflight from './Preflight'
 import SelectMenu from './SelectMenu'
+import DesignHistoryMenu from './DesignHistoryMenu'
 import TemplateCanvas from './TemplateCanvas'
 
 interface MainAreaProps {
@@ -34,6 +35,7 @@ const MainArea = ({ models, design, tops, error }: MainAreaProps) => {
                     <Preflight design={design} tops={tops} />
                     {/* Group selection works on the design page, where keys are picked. */}
                     {!sheet && <SelectMenu design={design} />}
+                    {!sheet && <DesignHistoryMenu artwork={models.design} />}
                 </div>
             )}
             {models && design && !sheet && <DesignCanvas model={design} tops={tops ?? undefined} />}

@@ -5,8 +5,9 @@ import type { StoreApi } from 'zustand/vanilla'
 import { addSavedFonts } from '@/lib/fonts/font-store'
 import type { DesignModel } from '@/lib/svg/design-model'
 import { editorStore, type EditorState } from '@/store/editor-store'
-import { parseDesign } from './design-file'
+import { parseDesign, savedDesignOf } from './design-file'
 import { readShareFragment } from './share-link'
+import { recordVersion } from './versions'
 
 /**
  * Open the design a shared link holds (`hash`, see share-link.ts) as one undo
@@ -27,6 +28,8 @@ export async function openSharedDesign(hash: string, store: StoreApi<EditorState
     setNotice({ kind: 'error', text: `Could not open the shared design. ${result.error}` })
     return false
   }
+  // The design being replaced is kept under Reset → Recent versions.
+  void recordVersion(savedDesignOf(store.getState()), 'before-open')
   addSavedFonts(result.design.fonts)
   importDesign(result.design)
   const dropped = result.droppedIds.length
