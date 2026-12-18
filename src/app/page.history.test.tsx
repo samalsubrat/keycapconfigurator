@@ -19,12 +19,23 @@ beforeEach(() => {
 async function setup() {
   render(<Home />)
   await screen.findByTestId('design-canvas')
-  const openMenu = () => fireEvent.click(within(screen.getByTestId('history-menu')).getByRole('button', { name: /Reset/ }))
-  const menu = () => within(screen.getByRole('menu', { name: 'Reset and versions' }))
+  const openMenu = () => fireEvent.click(screen.getByRole('button', { name: 'Previous Versions' }))
+  const menu = () => within(screen.getByRole('menu', { name: 'Previous Versions' }))
   return { openMenu, menu }
 }
 
 describe('Reset and recent versions', () => {
+  it('disables Start over until the keyboard changes and again after undo', async () => {
+    const { openMenu, menu } = await setup()
+    openMenu()
+    const startOver = () => menu().getByRole('menuitem', { name: /Start over/ })
+    expect(startOver()).toHaveProperty('disabled', true)
+    act(() => state().setOverride([A], { text: 'B' }))
+    expect(startOver()).toHaveProperty('disabled', false)
+    act(() => state().undo())
+    expect(startOver()).toHaveProperty('disabled', true)
+  })
+
   it('starts over after a confirm, keeps the old design as a version, and opens it again', async () => {
     const { openMenu, menu } = await setup()
     act(() => {
@@ -41,6 +52,7 @@ describe('Reset and recent versions', () => {
     expect(state().notice).toMatchObject({ text: expect.stringContaining('Started over') })
 
     openMenu()
+    expect(menu().getByRole('menuitem', { name: /Start over/ })).toHaveProperty('disabled', true)
     await waitFor(() => expect(menu().getAllByRole('menuitem').some(i => i.textContent?.includes('Before starting over'))).toBe(true))
     const version = menu().getAllByRole('menuitem').find(i => i.textContent?.includes('Before starting over'))
     if (!version) throw new Error('no version')

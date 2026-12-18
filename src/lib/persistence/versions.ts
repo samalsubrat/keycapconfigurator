@@ -5,8 +5,8 @@ import { addSavedFonts } from '@/lib/fonts/font-store'
 import { DEFAULT_KEYBOARD } from '@/lib/keyboard/apply'
 import { DEFAULT_PROFILE } from '@/lib/profiles'
 import type { DesignModel } from '@/lib/svg/design-model'
-import type { EditorState } from '@/store/editor-store'
-import { parseDesign, savedDesignOf, serializeDesign, type SavedDesign } from './design-file'
+import type { EditorDocument, EditorState } from '@/store/editor-store'
+import { parseDesign, serializeDesign, type SavedDesign } from './design-file'
 
 /**
  * Starting over, and the last few versions of the design to go back to.
@@ -118,7 +118,7 @@ export async function loadVersions(): Promise<DesignVersion[]> {
 }
 
 /** Whether a design is the one the editor starts with (nothing to keep). The name does not count. */
-export function isBlankDesign(design: SavedDesign): boolean {
+export function isBlankDesign(design: EditorDocument): boolean {
   const theme = design.theme
   return Object.keys(design.overrides).length === 0
     && Object.keys(design.layers).length === 0
@@ -174,7 +174,7 @@ export function openVersion(store: Store, artwork: DesignModel, version: DesignV
  */
 export function startOver(store: Store): boolean {
   const state = store.getState()
-  if (isBlankDesign(savedDesignOf(state))) return false
+  if (isBlankDesign(state)) return false
   state.applyPatch(draft => {
     draft.theme = { ...defaultTheme }
     draft.overrides = {}

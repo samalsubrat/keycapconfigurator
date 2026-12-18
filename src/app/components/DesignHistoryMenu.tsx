@@ -6,13 +6,13 @@ import { ChevronDown, History, RotateCcw, Save } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { savedDesignOf } from '@/lib/persistence/design-file'
 import {
-  loadVersions, MAX_VERSIONS, openVersion, REASON_LABEL, recordVersion, startOver, versionsStore,
+  isBlankDesign, loadVersions, MAX_VERSIONS, openVersion, REASON_LABEL, recordVersion, startOver, versionsStore,
 } from '@/lib/persistence/versions'
 import type { DesignModel } from '@/lib/svg/design-model'
 import { editorStore } from '@/store/editor-store'
 
 /**
- * Reset, beside the Select menu: start over (after a confirm, and undoable),
+ * Previous Versions, beside the Select menu: start over (after a confirm, and undoable),
  * open one of the last saved versions, or save this one (versions.ts).
  * `artwork` is the parsed artwork, which versions are checked against.
  */
@@ -20,6 +20,7 @@ const DesignHistoryMenu = ({ artwork }: { artwork: DesignModel }) => {
   const [open, setOpen] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
+  const isBlank = useStore(editorStore, isBlankDesign)
   const versions = useStore(versionsStore, s => s.versions)
   const loaded = useStore(versionsStore, s => s.loaded)
 
@@ -49,7 +50,7 @@ const DesignHistoryMenu = ({ artwork }: { artwork: DesignModel }) => {
 
   const save = () => {
     void recordVersion(savedDesignOf(editorStore.getState()), 'saved')
-    editorStore.getState().setNotice({ kind: 'info', text: `Saved this version. The last ${MAX_VERSIONS} are under Reset.` })
+    editorStore.getState().setNotice({ kind: 'info', text: `Saved this version. The last ${MAX_VERSIONS} are under Previous Versions.` })
     close()
   }
 
@@ -61,11 +62,11 @@ const DesignHistoryMenu = ({ artwork }: { artwork: DesignModel }) => {
         title='Start over, or go back to a recent version'
         onClick={() => { setOpen(o => !o); setConfirming(false) }}
       >
-        <RotateCcw /> Reset <ChevronDown className='size-3.5' />
+        <History /> Previous Versions <ChevronDown className='size-3.5' />
       </Button>
       {open && (
-        <div role='menu' aria-label='Reset and versions' className='absolute left-0 top-10 z-30 w-72 rounded-md border border-gray-300 bg-white p-1 text-sm shadow-lg'>
-          {confirming ? (
+        <div role='menu' aria-label='Previous Versions' className='absolute left-0 top-10 z-30 w-72 rounded-md border border-gray-300 bg-white p-1 text-sm shadow-lg'>
+          {confirming && !isBlank ? (
             <div className='space-y-2 p-2' role='alertdialog' aria-label='Start over?'>
               <p className='font-semibold'>Start over?</p>
               <p className='text-xs text-muted-foreground'>
@@ -80,7 +81,8 @@ const DesignHistoryMenu = ({ artwork }: { artwork: DesignModel }) => {
             <>
               <button
                 type='button' role='menuitem'
-                className='flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-left text-destructive hover:bg-gray-100'
+                disabled={isBlank}
+                className='flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-left text-destructive enabled:hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50'
                 onClick={() => setConfirming(true)}
               >
                 <RotateCcw className='size-4' /> Start over…

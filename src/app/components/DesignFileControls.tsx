@@ -41,7 +41,7 @@ export async function openDesignFile(file: File, design: DesignModel): Promise<v
     setNotice({ kind: 'error', text: `Could not open “${file.name}”. ${result.error}` })
     return
   }
-  // The design being replaced is kept under Reset → Recent versions.
+  // The design being replaced is kept under Previous Versions.
   void recordVersion(savedDesignOf(editorStore.getState()), 'before-open')
   addSavedFonts(result.design.fonts)
   importDesign(result.design)
@@ -84,7 +84,7 @@ const DesignFileControls = ({ design }: { design: DesignModel | null }) => {
     const state = editorStore.getState()
     const saved = savedDesignOf(state)
     download(serializeDesign(saved), designFileName(state.designName))
-    // A saved file is also one of the recent versions (Reset menu).
+    // A saved file is also one of the recent versions.
     void recordVersion(saved, 'saved')
   }
 
