@@ -15,7 +15,7 @@ import { useLayerDrag } from './use-layer-drag'
 import { useMarquee } from './use-marquee'
 import { MAX_ZOOM, MIN_ZOOM, useCanvasZoom, ZOOM_STEP, type CanvasView } from './use-canvas-zoom'
 import { SCREEN_STROKE_1, SCREEN_STROKE_2, SCREEN_STROKE_CSS, ZOOM_VARIABLE } from './screen-strokes'
-import { Hand, ZoomIn, ZoomOut } from 'lucide-react'
+import { Hand, Search, ZoomIn, ZoomOut } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ButtonGroup } from '@/components/ui/button-group'
 
@@ -168,7 +168,9 @@ const DesignCanvas = ({ model, tops }: DesignCanvasProps) => {
   const viewportRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const zoom = useCanvasZoom(viewportRef, contentRef)
-  const panCursor = zoom.panMode || zoom.spaceHeld || zoom.grabbing
+  const { mode, zoomBy } = zoom
+  const panCursor = mode === 'pan' || zoom.spaceHeld || zoom.grabbing
+  const navigating = panCursor || mode === 'zoom'
   const consumePan = zoom.consumeClick
   const svgRef = useRef<SVGSVGElement>(null)
   const marquee = useMarquee(model, svgRef)
@@ -182,12 +184,17 @@ const DesignCanvas = ({ model, tops }: DesignCanvasProps) => {
     if (consumeClick() || consumePan() || consumeMarquee()) return
     // The inline legend editor keeps its own clicks.
     if (e.target instanceof Element && e.target.closest('input,textarea,button,select')) return
+    if (mode === 'zoom') {
+      const rect = e.currentTarget.getBoundingClientRect()
+      zoomBy(e.altKey ? 1 / ZOOM_STEP : ZOOM_STEP, { x: e.clientX - rect.left, y: e.clientY - rect.top })
+      return
+    }
     const target = e.target instanceof Element ? e.target.closest('[data-key-id]') : null
     const keyId = target?.getAttribute('data-key-id')
     const { select, clearSelection } = editorStore.getState()
     if (!keyId) clearSelection()
     else select(keyId, e.shiftKey || e.ctrlKey || e.metaKey ? 'toggle' : 'replace')
-  }, [consumeClick, consumePan, consumeMarquee])
+  }, [consumeClick, consumePan, consumeMarquee, mode, zoomBy])
 
   const handleDoubleClick = useCallback((e: React.MouseEvent<SVGSVGElement>) => {
     if (!(e.target instanceof Element)) return
@@ -220,10 +227,10 @@ const DesignCanvas = ({ model, tops }: DesignCanvasProps) => {
         data-testid="design-viewport"
         onPointerDownCapture={zoom.onPointerDownCapture}
         onPointerDown={marquee.onPointerDown}
-        onClick={zoom.panMode ? undefined : handleClick}
+        onClick={mode === 'pan' ? undefined : handleClick}
         style={{
-          cursor: zoom.grabbing ? 'grabbing' : panCursor ? 'grab' : undefined,
-          touchAction: zoom.panMode ? 'none' : undefined,
+          cursor: zoom.grabbing ? 'grabbing' : panCursor ? 'grab' : mode === 'zoom' ? 'zoom-in' : undefined,
+          touchAction: mode === 'pan' ? 'none' : undefined,
         }}
       >
         <div
@@ -239,8 +246,8 @@ const DesignCanvas = ({ model, tops }: DesignCanvasProps) => {
             className="block w-full h-auto select-none"
             data-testid="design-canvas"
             onPointerDown={onPointerDown}
-            onDoubleClick={panCursor ? undefined : handleDoubleClick}
-            style={{ pointerEvents: panCursor ? 'none' : undefined }}
+            onDoubleClick={navigating ? undefined : handleDoubleClick}
+            style={{ pointerEvents: navigating ? 'none' : undefined }}
           >
             <defs>
               <style>{model.css}</style>
@@ -296,9 +303,15 @@ const DesignCanvas = ({ model, tops }: DesignCanvasProps) => {
       </div>
       <ButtonGroup className="absolute bottom-3 right-3 z-10 h-8 bg-white" aria-label="Zoom">
         <Button
-          variant={zoom.panMode ? 'default' : 'outline'} size="sm" aria-pressed={zoom.panMode}
+          variant={mode === 'zoom' ? 'default' : 'outline'} size="sm" aria-pressed={mode === 'zoom'}
+          title="Click to zoom in, Alt-click to zoom out" onClick={() => zoom.toggleMode('zoom')}
+        >
+          <Search /> Zoom
+        </Button>
+        <Button
+          variant={mode === 'pan' ? 'default' : 'outline'} size="sm" aria-pressed={mode === 'pan'}
           title="Zoom in and drag to pan (or hold Space and drag)"
-          disabled={zoom.view.scale <= MIN_ZOOM} onClick={zoom.togglePan}
+          disabled={zoom.view.scale <= MIN_ZOOM} onClick={() => zoom.toggleMode('pan')}
         >
           <Hand /> Pan
         </Button>

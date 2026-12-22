@@ -89,12 +89,12 @@ function wheelPixels(delta: number, mode: number, pageSize: number): number {
 
 export interface CanvasZoom {
   view: CanvasView
-  /** Zoom by a factor around the viewport's centre (the zoom buttons). */
-  zoomBy: (factor: number) => void
+  /** Zoom around a viewport point, defaulting to the centre for the buttons. */
+  zoomBy: (factor: number, point?: { x: number; y: number }) => void
   /** Back to fit. */
   fit: () => void
-  panMode: boolean
-  togglePan: () => void
+  mode: 'edit' | 'pan' | 'zoom'
+  toggleMode: (mode: 'pan' | 'zoom') => void
   grabbing: boolean
   spaceHeld: boolean
   /** Decide whether a press pans before the canvas handles selection or editing. */
@@ -108,8 +108,8 @@ export function useCanvasZoom(
   contentRef: React.RefObject<HTMLElement | null>,
 ): CanvasZoom {
   const [view, setView] = useState<CanvasView>(FIT_VIEW)
-  const [panMode, setPanMode] = useState(false)
-  if (panMode && view.scale === MIN_ZOOM) setPanMode(false)
+  const [mode, setMode] = useState<CanvasZoom['mode']>('edit')
+  if (mode === 'pan' && view.scale === MIN_ZOOM) setMode('edit')
   const [grabbing, setGrabbing] = useState(false)
   const [spaceHeld, setSpaceHeld] = useState(false)
   // The view a pan starts from (read in event handlers, which outlive a render).
@@ -189,7 +189,12 @@ export function useCanvasZoom(
 
   const onPointerDownCapture = useCallback((e: React.PointerEvent<HTMLElement>) => {
     if (!(e.target instanceof Element) || e.target.closest('input')) return
-    if (e.button !== 1 && !(e.button === 0 && (panMode || spaceRef.current))) return
+    if (e.button === 0 && mode === 'zoom' && !spaceRef.current) {
+      // Leave the click for zooming, but don't start a layer drag or selection box.
+      e.stopPropagation()
+      return
+    }
+    if (e.button !== 1 && !(e.button === 0 && (mode === 'pan' || spaceRef.current))) return
     // The canvas must not also select or drag artwork.
     e.stopPropagation()
     e.preventDefault()
@@ -216,15 +221,18 @@ export function useCanvasZoom(
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', finish)
     window.addEventListener('pointercancel', finish)
-  }, [panMode, sizes])
+  }, [mode, sizes])
 
-  const zoomBy = useCallback((factor: number) => {
+  const zoomBy = useCallback<CanvasZoom['zoomBy']>((factor, point) => {
     const s = sizes()
     if (!s) return
-    setView(v => zoomAt(v, factor, { x: s.viewportWidth / 2, y: s.viewportHeight / 2 }, s))
+    setView(v => zoomAt(v, factor, point ?? { x: s.viewportWidth / 2, y: s.viewportHeight / 2 }, s))
   }, [sizes])
 
-  const fit = useCallback(() => setView(FIT_VIEW), [])
+  const fit = useCallback(() => {
+    setView(FIT_VIEW)
+    setMode('edit')
+  }, [])
 
   const consumeClick = useCallback(() => {
     const was = panned.current
@@ -232,6 +240,6 @@ export function useCanvasZoom(
     return was
   }, [])
 
-  const togglePan = () => setPanMode(active => !active)
-  return { view, zoomBy, fit, panMode, togglePan, grabbing, spaceHeld, onPointerDownCapture, consumeClick }
+  const toggleMode: CanvasZoom['toggleMode'] = next => setMode(active => active === next ? 'edit' : next)
+  return { view, zoomBy, fit, mode, toggleMode, grabbing, spaceHeld, onPointerDownCapture, consumeClick }
 }

@@ -114,6 +114,30 @@ describe('zooming the design canvas', () => {
     expect(scale()).toBe(1)
   })
 
+  it('zooms at the clicked point without editing and switches between tools', () => {
+    const { content, cap, scale } = setup()
+    const zoom = screen.getByRole('button', { name: 'Zoom' })
+    const pan = screen.getByRole('button', { name: 'Pan' })
+    const key = cap(KEY_A)
+    const point = { clientX: 200, clientY: 400 }
+    fireEvent.click(zoom)
+    fireEvent.click(key, point)
+    expect(content.style.transform).toBe('translate(-50px, -62.5px) scale(1.25)')
+    fireEvent.click(key, { ...point, altKey: true })
+    expect(scale()).toBe(1)
+    expect(state().selection).toEqual([])
+    expect(state().history.past).toHaveLength(0)
+    fireEvent.click(key, point)
+    fireEvent.click(pan)
+    expect(zoom.getAttribute('aria-pressed')).toBe('false')
+    fireEvent.click(zoom)
+    expect(pan.getAttribute('aria-pressed')).toBe('false')
+    fireEvent.click(screen.getByRole('button', { name: 'Fit to view' }))
+    expect(zoom.getAttribute('aria-pressed')).toBe('false')
+    fireEvent.click(key)
+    expect(state().selection).toEqual([KEY_A])
+  })
+
   it('pans across keys without editing and exits Pan at fit', () => {
     const { content, cap } = setup()
     const pan = screen.getByRole<HTMLButtonElement>('button', { name: 'Pan' })
