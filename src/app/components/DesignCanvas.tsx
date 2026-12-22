@@ -15,7 +15,7 @@ import { useLayerDrag } from './use-layer-drag'
 import { useMarquee } from './use-marquee'
 import { MAX_ZOOM, MIN_ZOOM, useCanvasZoom, ZOOM_STEP, type CanvasView } from './use-canvas-zoom'
 import { SCREEN_STROKE_1, SCREEN_STROKE_2, SCREEN_STROKE_CSS, ZOOM_VARIABLE } from './screen-strokes'
-import { ZoomIn, ZoomOut } from 'lucide-react'
+import { Hand, ZoomIn, ZoomOut } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ButtonGroup } from '@/components/ui/button-group'
 
@@ -157,7 +157,7 @@ function SnapGuides({ guides }: { guides: SnapGuide[] }) {
  * on empty canvas (on the board or anywhere around it) deselects, and a double-click edits a legend's text or
  * selects the icon or picture under the pointer. Dragging on a key moves its
  * artwork (see use-layer-drag.ts). The scroll wheel zooms; when zoomed, dragging
- * empty canvas, the middle button or Space + drag pans (use-canvas-zoom.ts).
+ * with Pan active, the middle button or Space pans (use-canvas-zoom.ts).
  */
 const DesignCanvas = ({ model, tops }: DesignCanvasProps) => {
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -168,6 +168,7 @@ const DesignCanvas = ({ model, tops }: DesignCanvasProps) => {
   const viewportRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const zoom = useCanvasZoom(viewportRef, contentRef)
+  const panCursor = zoom.panMode || zoom.spaceHeld || zoom.grabbing
   const consumePan = zoom.consumeClick
   const svgRef = useRef<SVGSVGElement>(null)
   const marquee = useMarquee(model, svgRef)
@@ -219,8 +220,11 @@ const DesignCanvas = ({ model, tops }: DesignCanvasProps) => {
         data-testid="design-viewport"
         onPointerDownCapture={zoom.onPointerDownCapture}
         onPointerDown={marquee.onPointerDown}
-        onClick={handleClick}
-        style={{ cursor: zoom.grabbing ? 'grabbing' : zoom.spaceHeld ? 'grab' : undefined }}
+        onClick={zoom.panMode ? undefined : handleClick}
+        style={{
+          cursor: zoom.grabbing ? 'grabbing' : panCursor ? 'grab' : undefined,
+          touchAction: zoom.panMode ? 'none' : undefined,
+        }}
       >
         <div
           ref={contentRef}
@@ -235,7 +239,8 @@ const DesignCanvas = ({ model, tops }: DesignCanvasProps) => {
             className="block w-full h-auto select-none"
             data-testid="design-canvas"
             onPointerDown={onPointerDown}
-            onDoubleClick={handleDoubleClick}
+            onDoubleClick={panCursor ? undefined : handleDoubleClick}
+            style={{ pointerEvents: panCursor ? 'none' : undefined }}
           >
             <defs>
               <style>{model.css}</style>
@@ -290,6 +295,13 @@ const DesignCanvas = ({ model, tops }: DesignCanvasProps) => {
         </div>
       </div>
       <ButtonGroup className="absolute bottom-3 right-3 z-10 h-8 bg-white" aria-label="Zoom">
+        <Button
+          variant={zoom.panMode ? 'default' : 'outline'} size="sm" aria-pressed={zoom.panMode}
+          title="Zoom in and drag to pan (or hold Space and drag)"
+          disabled={zoom.view.scale <= MIN_ZOOM} onClick={zoom.togglePan}
+        >
+          <Hand /> Pan
+        </Button>
         <Button
           variant="outline" size="sm" aria-label="Zoom out" title="Zoom out (or scroll down)"
           disabled={zoom.view.scale <= MIN_ZOOM} onClick={() => zoom.zoomBy(1 / ZOOM_STEP)}

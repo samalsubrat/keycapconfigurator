@@ -8,7 +8,7 @@ import { isOwnedByControl } from '@/lib/keyboard-shortcuts'
  *
  * - The scroll wheel (and a trackpad pinch, which arrives as a wheel event)
  *   zooms around the pointer, from "fit" (100 %) up to MAX_ZOOM.
- * - Dragging with the middle button, or with Space held, pans, anywhere
+ * - Dragging with Pan active, the middle button, or Space held pans anywhere
  *   (over keys too). Dragging empty canvas with the left button draws a
  *   selection box instead (use-marquee.ts).
  * - The view never loses the board: the board always covers the middle of
@@ -24,8 +24,6 @@ export const MIN_ZOOM = 1
 export const MAX_ZOOM = 8
 /** Zoom per button press. */
 export const ZOOM_STEP = 1.25
-/** Pointer travel, in screen pixels, before a press on empty canvas becomes a pan. */
-export const PAN_THRESHOLD_PX = 3
 
 export interface CanvasView {
   scale: number
@@ -83,10 +81,10 @@ export function zoomAt(view: CanvasView, factor: number, point: { x: number; y: 
 }
 
 /** Wheel movement in pixels, whatever unit the device reports it in. */
-function wheelPixels(e: WheelEvent, pageHeight: number): number {
-  if (e.deltaMode === 1) return e.deltaY * 16
-  if (e.deltaMode === 2) return e.deltaY * pageHeight
-  return e.deltaY
+function wheelPixels(delta: number, mode: number, pageSize: number): number {
+  if (mode === 1) return delta * 16
+  if (mode === 2) return delta * pageSize
+  return delta
 }
 
 export interface CanvasZoom {
@@ -95,10 +93,11 @@ export interface CanvasZoom {
   zoomBy: (factor: number) => void
   /** Back to fit. */
   fit: () => void
-  /** True while panning, or while Space is held for it (for the cursor). */
+  panMode: boolean
+  togglePan: () => void
   grabbing: boolean
   spaceHeld: boolean
-  /** For the viewport: decides, before the canvas sees it, whether a press pans (middle button, or Space held). */
+  /** Decide whether a press pans before the canvas handles selection or editing. */
   onPointerDownCapture: (e: React.PointerEvent<HTMLElement>) => void
   /** True for the click that ends a pan, which must not change the selection. Resets itself. */
   consumeClick: () => boolean
@@ -109,6 +108,8 @@ export function useCanvasZoom(
   contentRef: React.RefObject<HTMLElement | null>,
 ): CanvasZoom {
   const [view, setView] = useState<CanvasView>(FIT_VIEW)
+  const [panMode, setPanMode] = useState(false)
+  if (panMode && view.scale === MIN_ZOOM) setPanMode(false)
   const [grabbing, setGrabbing] = useState(false)
   const [spaceHeld, setSpaceHeld] = useState(false)
   // The view a pan starts from (read in event handlers, which outlive a render).
@@ -136,8 +137,14 @@ export function useCanvasZoom(
       const s = sizes()
       if (!s) return
       e.preventDefault()
+      // A sideways swipe can include a little vertical movement. Keep its zoom fixed.
+      if (!e.ctrlKey && Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+        const dx = wheelPixels(e.deltaX, e.deltaMode, s.viewportWidth)
+        setView(v => clampView({ ...v, x: v.x - dx }, s))
+        return
+      }
       const rect = viewport.getBoundingClientRect()
-      const factor = Math.exp(-wheelPixels(e, s.viewportHeight) * 0.002)
+      const factor = Math.exp(-wheelPixels(e.deltaY, e.deltaMode, s.viewportHeight) * 0.002)
       setView(v => zoomAt(v, factor, { x: e.clientX - rect.left, y: e.clientY - rect.top }, s))
     }
     viewport.addEventListener('wheel', onWheel, { passive: false })
@@ -182,25 +189,17 @@ export function useCanvasZoom(
 
   const onPointerDownCapture = useCallback((e: React.PointerEvent<HTMLElement>) => {
     if (!(e.target instanceof Element) || e.target.closest('input')) return
-    // The middle button and Space pan from anywhere; a left press is the canvas's (select, drag, box).
-    const forced = e.button === 1 || (e.button === 0 && spaceRef.current)
-    if (!forced) return
+    if (e.button !== 1 && !(e.button === 0 && (panMode || spaceRef.current))) return
     // The canvas must not also select or drag artwork.
     e.stopPropagation()
     e.preventDefault()
     const startX = e.clientX, startY = e.clientY, pointerId = e.pointerId
     const start = viewRef.current
-    let moving = true
     setGrabbing(true)
 
     const move = (ev: PointerEvent) => {
       if (ev.pointerId !== pointerId) return
       const dx = ev.clientX - startX, dy = ev.clientY - startY
-      if (!moving) {
-        if (Math.hypot(dx, dy) < PAN_THRESHOLD_PX) return
-        moving = true
-        setGrabbing(true)
-      }
       const s = sizes()
       if (s) setView(clampView({ scale: start.scale, x: start.x + dx, y: start.y + dy }, s))
     }
@@ -210,16 +209,14 @@ export function useCanvasZoom(
       window.removeEventListener('pointerup', finish)
       window.removeEventListener('pointercancel', finish)
       setGrabbing(false)
-      if (moving) {
-        panned.current = true
-        // The click that follows the release is dispatched before this timer runs.
-        setTimeout(() => { panned.current = false }, 0)
-      }
+      panned.current = true
+      // The click that follows the release is dispatched before this timer runs.
+      setTimeout(() => { panned.current = false }, 0)
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', finish)
     window.addEventListener('pointercancel', finish)
-  }, [sizes])
+  }, [panMode, sizes])
 
   const zoomBy = useCallback((factor: number) => {
     const s = sizes()
@@ -235,5 +232,6 @@ export function useCanvasZoom(
     return was
   }, [])
 
-  return { view, zoomBy, fit, grabbing, spaceHeld, onPointerDownCapture, consumeClick }
+  const togglePan = () => setPanMode(active => !active)
+  return { view, zoomBy, fit, panMode, togglePan, grabbing, spaceHeld, onPointerDownCapture, consumeClick }
 }

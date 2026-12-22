@@ -114,6 +114,36 @@ describe('zooming the design canvas', () => {
     expect(scale()).toBe(1)
   })
 
+  it('pans across keys without editing and exits Pan at fit', () => {
+    const { content, cap } = setup()
+    const pan = screen.getByRole<HTMLButtonElement>('button', { name: 'Pan' })
+    expect(pan.disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
+    fireEvent.click(pan)
+    expect(pan.getAttribute('aria-pressed')).toBe('true')
+    const key = cap(KEY_A)
+    fireEvent.pointerDown(key, { pointerId: 1, button: 0, clientX: 400, clientY: 300 })
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 300, clientY: 320 })
+    fireEvent.pointerUp(window, { pointerId: 1 })
+    fireEvent.click(key)
+    expect(content.style.transform).toBe('translate(-225px, -17.5px) scale(1.25)')
+    expect(state().selection).toEqual([])
+    expect(state().history.past).toHaveLength(0)
+    fireEvent.click(screen.getByRole('button', { name: 'Fit to view' }))
+    expect(pan.getAttribute('aria-pressed')).toBe('false')
+    expect(pan.disabled).toBe(true)
+  })
+
+  it('scrolls horizontally in both directions without changing zoom', () => {
+    const { viewport, content } = setup()
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
+    const before = content.style.transform
+    fireEvent.wheel(viewport, { deltaX: 80, deltaY: 2 })
+    expect(content.style.transform).toBe('translate(-205px, -37.5px) scale(1.25)')
+    fireEvent.wheel(viewport, { deltaX: -80 })
+    expect(content.style.transform).toBe(before)
+  })
+
   it('draws a selection box, not a pan, when empty canvas is dragged with the left button', () => {
     const { viewport, content, scale } = setup()
     act(() => state().select(KEY_A))
@@ -125,7 +155,7 @@ describe('zooming the design canvas', () => {
     fireEvent.pointerMove(window, { pointerId: 1, clientX: 450, clientY: 280, altKey: true })
     fireEvent.pointerUp(window, { pointerId: 1 })
     fireEvent.click(svg)
-    // The view stays put; panning is Space + drag or the middle button.
+    // The view stays put with Pan off.
     expect(content.style.transform).toBe(before)
     // A click on empty canvas without moving still deselects.
     fireEvent.pointerDown(svg, { pointerId: 1, button: 0, clientX: 500, clientY: 300 })
